@@ -74,7 +74,7 @@ class PlanSuscripcionSolicitud(BaseModel):
 
 # ================= US-05: MONITOREO POR URL TEMPORAL =================
 class EscanearUrlSolicitud(BaseModel):
-    url_temporal: str = Field(..., min_length=5, max_length=500)
+    url_temporal: str = Field(..., min_length=5, max_length=2500)
     obra_id: Optional[int] = None
 
 

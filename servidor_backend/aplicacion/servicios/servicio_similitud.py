@@ -1,12 +1,15 @@
 import os
 import re
+import html
 import json
 import uuid
+import base64
 import requests
 import numpy as np
 import imagehash
+from io import BytesIO
 from PIL import Image
-from urllib.parse import urlparse, urljoin
+from urllib.parse import urlparse, urljoin, parse_qs, unquote
 from aplicacion.servicios.servicio_imagenes import (
     calcular_sha256_archivo,
     extraer_y_verificar_marca_dct_dwt
@@ -160,20 +163,20 @@ def comparar_similitud_obras(
     try:
         h1 = imagehash.hex_to_hash(phash_original)
         h2 = imagehash.hex_to_hash(phash_cand)
-        distancia = h1 - h2
-        similitud_phash = max(0.0, round((1.0 - (distancia / 64.0)) * 100.0, 1))
+        distancia = int(h1 - h2)
+        similitud_phash = float(max(0.0, round((1.0 - (distancia / 64.0)) * 100.0, 1)))
     except Exception:
         similitud_phash = 50.0
 
     # 2. Similitud semántica con CLIP (Similitud Coseno normalizada)
-    similitud_clip = similitud_phash
+    similitud_clip = float(similitud_phash)
     if embedding_original_json:
         try:
             vec_orig = json.loads(embedding_original_json)
             vec_cand = embedding_candidata if embedding_candidata is not None else obtener_embedding_clip(ruta_imagen_candidata)
-            similitud_clip = calcular_similitud_coseno_clip(vec_orig, vec_cand)
+            similitud_clip = float(calcular_similitud_coseno_clip(vec_orig, vec_cand))
         except Exception:
-            similitud_clip = similitud_phash
+            similitud_clip = float(similitud_phash)
 
     # 3. Verificar si la imagen candidata conserva la marca invisible DCT/DWT
     if marca_detectada_candidata is None:
@@ -182,7 +185,7 @@ def comparar_similitud_obras(
         marca_detectada = marca_detectada_candidata
 
     # Ponderación combinada (pHash estructural + CLIP semántico)
-    porcentaje_final = round((similitud_phash * 0.55) + (similitud_clip * 0.45), 1)
+    porcentaje_final = float(round((similitud_phash * 0.55) + (similitud_clip * 0.45), 1))
     if marca_detectada and porcentaje_final < 95.0:
         porcentaje_final = 98.2  # Si conserva la marca esteganográfica de AegisArt, la coincidencia es crítica
 
@@ -197,10 +200,10 @@ def comparar_similitud_obras(
     hash_copia = hash_copia_candidata or calcular_sha256_archivo(ruta_imagen_candidata)[:18]
 
     return {
-        "porcentaje_similitud": porcentaje_final,
-        "similitud_visual_phash": similitud_phash,
-        "similitud_semantica_clip": similitud_clip,
-        "marca_invisible_identificada": marca_detectada,
+        "porcentaje_similitud": float(porcentaje_final),
+        "similitud_visual_phash": float(similitud_phash),
+        "similitud_semantica_clip": float(similitud_clip),
+        "marca_invisible_identificada": bool(marca_detectada),
         "diferencias_detectadas": diferencias,
         "hash_copia_detectada": hash_copia
     }
@@ -210,7 +213,10 @@ def detectar_nombre_plataforma(url: str) -> str:
     """
     Identifica el nombre de la plataforma a partir de la URL temporal ingresada.
     """
-    dominio = urlparse(url).netloc.lower()
+    url_norm = url.strip()
+    if not url_norm.startswith(("http://", "https://", "data:")):
+        url_norm = "https://" + url_norm.lstrip("/")
+    dominio = urlparse(url_norm).netloc.lower()
     mapeo = {
         "instagram.com": "Instagram",
         "pinterest.com": "Pinterest",
@@ -228,57 +234,159 @@ def detectar_nombre_plataforma(url: str) -> str:
     return "URL Web Externa"
 
 
+def _extraer_url_directa_buscador(url: str) -> str:
+    """Extrae la imagen real cuando el usuario pega un enlace de Google Imágenes o Bing."""
+    parsed = urlparse(url)
+    host = parsed.netloc.lower()
+    qs = parse_qs(parsed.query)
+    if "google." in host:
+        for clave in ("imgurl", "url", "q"):
+            valores = qs.get(clave)
+            if valores and valores[0].startswith(("http://", "https://")):
+                return unquote(valores[0])
+    if "bing.com" in host:
+        valores = qs.get("mediaurl") or qs.get("imgurl")
+        if valores and valores[0].startswith(("http://", "https://")):
+            return unquote(valores[0])
+    return url
+
+
+def _guardar_bytes_como_png(contenido: bytes, ruta_destino: str) -> tuple[int, int]:
+    """Valida que los bytes sean una imagen real y la guarda normalizada en PNG."""
+    with Image.open(BytesIO(contenido)) as img:
+        img.load()
+        ancho, alto = img.size
+        modo = "RGBA" if img.mode in ("RGBA", "LA") or ("transparency" in img.info) else "RGB"
+        img.convert(modo).save(ruta_destino, format="PNG")
+    return ancho, alto
+
+
+def _extraer_candidatos_imagen_html(html_texto: str, url_base: str) -> list[str]:
+    """Obtiene candidatos de imagen desde meta etiquetas (og:image / twitter:image) o <img> reales."""
+    candidatos: list[str] = []
+
+    for tag in re.findall(r"<meta\b[^>]*>", html_texto, re.IGNORECASE):
+        clave = re.search(r'(?:property|name)\s*=\s*["\']([^"\']+)["\']', tag, re.IGNORECASE)
+        contenido = re.search(r'content\s*=\s*["\']([^"\']+)["\']', tag, re.IGNORECASE)
+        if clave and contenido and clave.group(1).lower() in (
+            "og:image",
+            "og:image:secure_url",
+            "og:image:url",
+            "twitter:image",
+            "twitter:image:src",
+        ):
+            candidatos.append(urljoin(url_base, html.unescape(contenido.group(1).strip())))
+
+    for link in re.findall(r"<link\b[^>]*>", html_texto, re.IGNORECASE):
+        rel = re.search(r'rel\s*=\s*["\']([^"\']+)["\']', link, re.IGNORECASE)
+        href = re.search(r'href\s*=\s*["\']([^"\']+)["\']', link, re.IGNORECASE)
+        if rel and href and "image_src" in rel.group(1).lower():
+            candidatos.append(urljoin(url_base, html.unescape(href.group(1).strip())))
+
+    for img_tag in re.findall(r"<img\b[^>]*>", html_texto, re.IGNORECASE):
+        src_match = re.search(r'(?:data-src|src)\s*=\s*["\']([^"\']+)["\']', img_tag, re.IGNORECASE)
+        if not src_match:
+            continue
+        crudo = html.unescape(src_match.group(1).strip())
+        if not crudo or crudo.startswith("data:image/svg"):
+            continue
+        resuelta = urljoin(url_base, crudo)
+        bajo = resuelta.lower()
+        if any(p in bajo for p in ("googlelogo", "branding/", "favicon", ".svg", "1x1", "pixel.", "sprite")):
+            continue
+        candidatos.append(resuelta)
+
+    vistos: set[str] = set()
+    unicos: list[str] = []
+    for c in candidatos:
+        if c not in vistos:
+            vistos.add(c)
+            unicos.append(c)
+    return unicos
+
+
 def descargar_imagen_desde_url_temporal(url: str) -> str:
     """
     US-05: Recibe una URL temporal dada por el usuario en la pantalla de Monitoreo.
-    - Si apunta a un archivo local del propio servidor (ej. /archivos/...), lo resuelve directamente.
-    - Si es una URL directa de imagen en internet (.png, .jpg, .webp), la descarga.
-    - Si es una página web HTML (como un post), busca la etiqueta <meta property="og:image"> o <img> y descarga la imagen.
+    - Resuelve enlaces locales /archivos/..., Google Imágenes (imgurl=), data:image base64,
+      imágenes directas o páginas HTML con og:image / twitter:image / <img>.
     """
     carpeta_destino = "archivos_subidos/analizadas_url"
     os.makedirs(carpeta_destino, exist_ok=True)
     nombre_temp = f"url_{uuid.uuid4().hex[:10]}.png"
     ruta_destino = os.path.join(carpeta_destino, nombre_temp)
 
+    url_limpia = url.strip()
+    if url_limpia.startswith("data:image/"):
+        if ";base64," not in url_limpia:
+            raise ValueError("El enlace data:image no contiene datos base64 válidos.")
+        datos_b64 = url_limpia.split(";base64,", 1)[1]
+        _guardar_bytes_como_png(base64.b64decode(datos_b64), ruta_destino)
+        return ruta_destino
+
+    url_limpia = _extraer_url_directa_buscador(url_limpia)
+    if not url_limpia.startswith(("http://", "https://")):
+        url_limpia = "https://" + url_limpia.lstrip("/")
+
     # Caso 1: URL de prueba local apuntando a archivos subidos en nuestro servidor
-    if "localhost:8000/archivos/" in url or "127.0.0.1:8000/archivos/" in url:
-        ruta_relativa = url.split("/archivos/")[-1]
+    if "localhost:8000/archivos/" in url_limpia or "127.0.0.1:8000/archivos/" in url_limpia:
+        ruta_relativa = unquote(url_limpia.split("/archivos/", 1)[-1].split("?", 1)[0])
         ruta_local = os.path.join("archivos_subidos", ruta_relativa)
         if os.path.exists(ruta_local):
-            with Image.open(ruta_local) as img:
-                img.save(ruta_destino)
+            with open(ruta_local, "rb") as f:
+                _guardar_bytes_como_png(f.read(), ruta_destino)
             return ruta_destino
 
-    # Caso 2: Descarga HTTP/HTTPS desde internet
+    # Caso 2: Descarga HTTP/HTTPS desde internet con cabeceras de navegador estándar
     cabeceras = {
-        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AegisArtBot/1.0"
+        "User-Agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+        ),
+        "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+        "Accept-Language": "es-PE,es;q=0.9,en;q=0.8",
     }
-    respuesta = requests.get(url, headers=cabeceras, timeout=12)
+    respuesta = requests.get(url_limpia, headers=cabeceras, timeout=15, allow_redirects=True)
     respuesta.raise_for_status()
 
     tipo_contenido = respuesta.headers.get("Content-Type", "").lower()
+    if "text/html" not in tipo_contenido:
+        try:
+            _guardar_bytes_como_png(respuesta.content, ruta_destino)
+            return ruta_destino
+        except Exception:
+            pass
 
-    # Si la URL devuelve un HTML en vez de una imagen directa, extraemos og:image o el primer <img>
-    if "text/html" in tipo_contenido:
-        html = respuesta.text
-        match_og = re.search(
-            r'<meta[^>]+property=["\']og:image["\'][^>]+content=["\']([^"\']+)["\']',
-            html,
-            re.IGNORECASE
-        )
-        if not match_og:
-            match_og = re.search(r'<img[^>]+src=["\']([^"\']+)["\']', html, re.IGNORECASE)
-        if not match_og:
-            raise ValueError("La URL proporcionada es una página web sin imágenes detectables.")
-        url_imagen_extraida = urljoin(url, match_og.group(1))
-        respuesta = requests.get(url_imagen_extraida, headers=cabeceras, timeout=12)
-        respuesta.raise_for_status()
+    # Si devolvió HTML (post web, Pinterest, etc.), extraer og:image / twitter:image / <img>
+    candidatos = _extraer_candidatos_imagen_html(respuesta.text, respuesta.url)
+    for candidato in candidatos[:8]:
+        if candidato.startswith("data:image/") and ";base64," in candidato:
+            try:
+                ancho, alto = _guardar_bytes_como_png(
+                    base64.b64decode(candidato.split(";base64,", 1)[1]),
+                    ruta_destino,
+                )
+                if ancho >= 48 and alto >= 48:
+                    return ruta_destino
+            except Exception:
+                continue
+        try:
+            resp_img = requests.get(
+                candidato,
+                headers={**cabeceras, "Referer": respuesta.url},
+                timeout=12,
+                allow_redirects=True,
+            )
+            resp_img.raise_for_status()
+            if "text/html" in resp_img.headers.get("Content-Type", "").lower():
+                continue
+            ancho, alto = _guardar_bytes_como_png(resp_img.content, ruta_destino)
+            if ancho >= 48 and alto >= 48:
+                return ruta_destino
+        except Exception:
+            continue
 
-    with open(ruta_destino, "wb") as f:
-        f.write(respuesta.content)
-
-    # Verificar que Pillow pueda abrirla
-    with Image.open(ruta_destino) as img:
-        img.verify()
-
-    return ruta_destino
+    raise ValueError(
+        "El sitio no devolvió una imagen directa (puede requerir inicio de sesión o bloquear bots). "
+        "Haz clic derecho sobre la imagen -> 'Copiar dirección de imagen' y pega esa URL directa."
+    )

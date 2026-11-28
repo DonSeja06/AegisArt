@@ -102,8 +102,11 @@ def analizar_url_temporal(
     US-05: Recibe una URL temporal dada por el usuario, descarga la imagen de esa URL
     y la compara matemáticamente (imageHash + CLIP + DCT/DWT) contra las obras del artista.
     """
+    url_limpia = datos.url_temporal.strip()
+    url_registrable = url_limpia[:500]
+
     try:
-        ruta_descargada = descargar_imagen_desde_url_temporal(datos.url_temporal.strip())
+        ruta_descargada = descargar_imagen_desde_url_temporal(url_limpia)
     except Exception as e:
         raise HTTPException(
             status_code=400,
@@ -155,7 +158,7 @@ def analizar_url_temporal(
     if not mejor_resultado or not mejor_obra:
         raise HTTPException(status_code=400, detail="No se pudo completar el análisis de similitud.")
 
-    porcentaje = mejor_resultado["porcentaje_similitud"]
+    porcentaje = float(mejor_resultado["porcentaje_similitud"])
     coincidencia_creada = None
 
     # Si supera el 65% de similitud, se registra como una nueva coincidencia detectada
@@ -170,13 +173,13 @@ def analizar_url_temporal(
             codigo_caso=codigo_caso,
             obra_original_id=mejor_obra.id,
             plataforma=plataforma,
-            url_detectada=datos.url_temporal.strip(),
+            url_detectada=url_registrable,
             ruta_imagen_copia=ruta_descargada,
             porcentaje_similitud=porcentaje,
-            similitud_visual_phash=mejor_resultado["similitud_visual_phash"],
-            similitud_semantica_clip=mejor_resultado["similitud_semantica_clip"],
+            similitud_visual_phash=float(mejor_resultado["similitud_visual_phash"]),
+            similitud_semantica_clip=float(mejor_resultado["similitud_semantica_clip"]),
             diferencias_detectadas=mejor_resultado["diferencias_detectadas"],
-            marca_invisible_identificada=mejor_resultado["marca_invisible_identificada"],
+            marca_invisible_identificada=bool(mejor_resultado["marca_invisible_identificada"]),
             hash_copia_detectada=mejor_resultado["hash_copia_detectada"],
             estado_artista="Pendiente",
             enviado_a_moderacion=porcentaje >= 90.0,
@@ -211,7 +214,7 @@ def analizar_url_temporal(
     nuevo_escaneo = EscaneoUrl(
         usuario_id=usuario_actual.id,
         obra_objetivo_id=mejor_obra.id,
-        url_ingresada=datos.url_temporal.strip(),
+        url_ingresada=url_registrable,
         plataforma_detectada=plataforma,
         coincidencias_halladas=1 if coincidencia_creada else 0,
         mayor_similitud=porcentaje,

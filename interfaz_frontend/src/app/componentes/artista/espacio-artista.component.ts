@@ -66,6 +66,9 @@ import { ApiService } from '../../servicios/api.service';
               <div class="nav-item" [class.activo]="seccionActual === 'configuracion'" (click)="cambiarSeccion('configuracion')">
                 <span>⚙ Configuración</span>
               </div>
+              <div class="nav-item" (click)="salirAlLogin()">
+                <span>↪ Cerrar sesión</span>
+              </div>
             </nav>
           </ng-container>
 
@@ -141,28 +144,51 @@ import { ApiService } from '../../servicios/api.service';
               🔔
             </button>
 
-            <div class="avatar-nc" style="cursor: pointer;" (click)="cambiarSeccion('configuracion')">
+            <div class="avatar-nc"
+                 [style.cursor]="perfil?.rol === 'artista' ? 'pointer' : 'default'"
+                 (click)="perfil?.rol === 'artista' && cambiarSeccion('configuracion')">
               {{ perfil?.iniciales || 'NC' }}
             </div>
 
+            <button class="btn-secundario" style="padding: 6px 12px; font-size: 12px;" (click)="salirAlLogin()">
+              ↪ Cerrar sesión
+            </button>
+
             <!-- Popup de Notificaciones -->
             <div *ngIf="mostrarPanelNotificaciones" class="tarjeta-blanca"
-                 style="position: absolute; top: 48px; right: 0; width: 320px; z-index: 50; box-shadow: 0 14px 34px rgba(0,0,0,0.12); padding: 18px;">
+                 style="position: absolute; top: 48px; right: 0; width: 340px; z-index: 50; box-shadow: 0 14px 34px rgba(0,0,0,0.12); padding: 18px;">
               <h4 style="font-size: 14px; font-weight: 700; margin-bottom: 10px;">Notificaciones</h4>
-              <div style="background: var(--ambar-fondo); color: var(--ambar-alerta); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; margin-bottom: 8px;">
-                ● {{ resumenInicio?.metricas?.coincidencias || 0 }} coincidencias detectadas
-              </div>
-              <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 12px;">
-                Se detectaron imágenes similares a tus obras registradas.
-              </p>
-              <button class="btn-secundario" style="width: 100%; margin-bottom: 10px; font-size: 12px;"
-                      (click)="mostrarPanelNotificaciones = false; cambiarSeccion('coincidencias')">
-                Revisar coincidencias →
-              </button>
-              <div *ngFor="let n of resumenInicio?.notificaciones" style="border-top: 1px solid var(--borde-gris); padding-top: 8px; margin-top: 8px; font-size: 12px;">
-                <strong>{{ n.titulo }}</strong>
-                <p style="color: var(--texto-secundario);">{{ n.mensaje }}</p>
-              </div>
+
+              <ng-container *ngIf="modoRolVista === 'moderador' || perfil?.rol === 'moderador'; else notifArtista">
+                <div style="background: var(--ambar-fondo); color: var(--ambar-alerta); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; margin-bottom: 8px;">
+                  ● {{ datosModeracion?.obras_sospechosas?.length || 0 }} obras sospechosas · {{ datosModeracion?.casos_en_revision?.length || 0 }} apelaciones
+                </div>
+                <div *ngFor="let nm of datosModeracion?.notificaciones_moderador" style="border-top: 1px solid var(--borde-gris); padding-top: 8px; margin-top: 8px; font-size: 12px;">
+                  <strong>{{ nm.titulo }} <span *ngIf="nm.referencia_codigo">({{ nm.referencia_codigo }})</span></strong>
+                  <p style="color: var(--texto-secundario);">{{ nm.mensaje }}</p>
+                </div>
+                <button class="btn-secundario" style="width: 100%; margin-top: 10px; font-size: 12px;"
+                        (click)="mostrarPanelNotificaciones = false; cambiarSeccion('moderacion')">
+                  Ir a moderación →
+                </button>
+              </ng-container>
+
+              <ng-template #notifArtista>
+                <div style="background: var(--ambar-fondo); color: var(--ambar-alerta); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; margin-bottom: 8px;">
+                  ● {{ resumenInicio?.metricas?.coincidencias || 0 }} coincidencias detectadas
+                </div>
+                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 12px;">
+                  Se detectaron imágenes similares a tus obras registradas.
+                </p>
+                <button class="btn-secundario" style="width: 100%; margin-bottom: 10px; font-size: 12px;"
+                        (click)="mostrarPanelNotificaciones = false; cambiarSeccion('coincidencias')">
+                  Revisar coincidencias →
+                </button>
+                <div *ngFor="let n of resumenInicio?.notificaciones" style="border-top: 1px solid var(--borde-gris); padding-top: 8px; margin-top: 8px; font-size: 12px;">
+                  <strong>{{ n.titulo }}</strong>
+                  <p style="color: var(--texto-secundario);">{{ n.mensaje }}</p>
+                </div>
+              </ng-template>
             </div>
           </div>
         </header>
@@ -602,8 +628,9 @@ import { ApiService } from '../../servicios/api.service';
                   <strong *ngIf="obraActualDetalle.obra_inspirada_titulo">{{ obraActualDetalle.obra_inspirada_titulo }}</strong>
                 </div>
 
-                <div style="display: flex; gap: 12px;">
+                <div style="display: flex; gap: 12px; flex-wrap: wrap;">
                   <button class="btn-primario" (click)="cambiarSeccion('certificados')">Ver certificado</button>
+                  <button class="btn-secundario" (click)="descargarObraProtegida()">⬇ Descargar obra protegida</button>
                   <button class="btn-secundario" (click)="cambiarSeccion('monitoreo')">Iniciar monitoreo</button>
                 </div>
               </div>
@@ -649,6 +676,10 @@ import { ApiService } from '../../servicios/api.service';
               <!-- Botones de URL de prueba con 1 clic para la exposición -->
               <div style="margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
                 <span style="font-size: 12px; color: var(--texto-secundario);">URLs rápidas de prueba:</span>
+                <button *ngIf="listaObras.length > 0" class="btn-secundario" style="font-size: 11px; padding: 4px 10px;"
+                        (click)="urlTemporalInput = listaObras[0].url_imagen">
+                  Probar con "{{ listaObras[0].titulo }}"
+                </button>
                 <button class="btn-secundario" style="font-size: 11px; padding: 4px 10px;"
                         (click)="urlTemporalInput = 'http://localhost:8000/archivos/protegidas/ecos_de_otro_mundo.png'">
                   Probar copia de "Ecos de otro mundo"
@@ -657,6 +688,11 @@ import { ApiService } from '../../servicios/api.service';
                         (click)="urlTemporalInput = 'http://localhost:8000/archivos/protegidas/Mau_feliz.jpg'">
                   Probar copia de "Mau Feliz"
                 </button>
+              </div>
+
+              <div *ngIf="errorEscaneoUrl"
+                   style="margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: var(--rojo-fondo); border: 1px solid var(--rojo-error); color: var(--rojo-error); font-size: 13px;">
+                {{ errorEscaneoUrl }}
               </div>
 
               <div *ngIf="resultadoEscaneoUrl" style="margin-top: 14px; padding: 12px 16px; border-radius: 10px; background: #fff; border: 1px solid var(--lavanda-borde); display: flex; justify-content: space-between; align-items: center;">
@@ -893,9 +929,19 @@ import { ApiService } from '../../servicios/api.service';
             <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">
               Reporte de evidencia · {{ coincidenciaActual?.codigo_caso || 'AEG-2026-003' }}
             </h1>
-            <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 24px;">
+            <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 18px;">
               Resumen técnico y cronología del caso para reclamos legales o Take-Down (DMCA).
             </p>
+
+            <div *ngIf="listaCoincidencias.length > 0" style="margin-bottom: 18px; display: flex; align-items: center; gap: 10px;">
+              <span style="font-size: 13px; font-weight: 600;">Coincidencia seleccionada:</span>
+              <select class="select-aegis" style="max-width: 380px;"
+                      [ngModel]="coincidenciaActual?.id" (ngModelChange)="seleccionarCoincidenciaParaReporte($event)">
+                <option *ngFor="let c of listaCoincidencias" [ngValue]="c.id">
+                  {{ c.codigo_caso }} · {{ c.titulo_obra }} ({{ c.porcentaje_similitud }}%)
+                </option>
+              </select>
+            </div>
 
             <div class="tarjeta-blanca" style="display: grid; grid-template-columns: 1fr 1fr; gap: 36px; padding: 32px;">
               <!-- Columna izquierda: La historia de tu obra (Timeline) -->
@@ -986,7 +1032,8 @@ import { ApiService } from '../../servicios/api.service';
                   <label>Próxima renovación</label>
                   <input class="input-aegis" [value]="perfil?.proxima_renovacion || '18 nov 2026'" readonly>
                 </div>
-                <button class="btn-primario" style="width: 100%; margin-top: 8px;" (click)="abrirGestionPlanesAdmin()">
+                <button class="btn-primario" style="width: 100%; margin-top: 8px;"
+                        (click)="perfil?.rol === 'dueno' ? abrirGestionPlanesAdmin() : mostrarInfoSuscripcionArtista()">
                   Administrar suscripción
                 </button>
               </div>
@@ -1017,9 +1064,6 @@ import { ApiService } from '../../servicios/api.service';
                   <span class="badge badge-protegida">US-12 · Alcance y Crecimiento de AegisArt</span>
                   <h3 style="font-size: 18px; font-weight: 800; margin-top: 4px;">Estadísticas Globales del Dueño de la Aplicación</h3>
                 </div>
-                <button *ngIf="perfil?.rol === 'artista'" class="btn-secundario" style="font-size: 12px;" (click)="cambiarSeccion('suscripciones')">
-                  ← Volver a vista de artista
-                </button>
               </div>
               <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px;">
                 <div style="background: #fff; padding: 14px; border-radius: 12px;">
@@ -1307,7 +1351,6 @@ import { ApiService } from '../../servicios/api.service';
 
                 <div style="display: flex; flex-direction: column; gap: 12px;">
                   <button class="btn-secundario" (click)="cambiarSeccion('suscripciones')">Explorar AegisArt Pro</button>
-                  <button class="btn-primario" (click)="cambiarSeccion('moderacion')">Cambiar a vista de moderador</button>
                   <button class="btn-secundario" (click)="salirAlLogin()">Cerrar sesión / Ver login</button>
                 </div>
               </div>
@@ -1326,7 +1369,28 @@ import { ApiService } from '../../servicios/api.service';
                   Revisión de apelaciones de plagio y de obras digitales clasificadas como sospechosas (US-09 y US-10).
                 </p>
               </div>
-              <button *ngIf="perfil?.rol === 'artista'" class="btn-secundario" (click)="cambiarSeccion('inicio')">Volver a vista artista</button>
+            </div>
+
+            <div *ngIf="mensajeModeracion"
+                 style="background: var(--verde-fondo); border: 1px solid var(--verde-exito); color: var(--verde-exito); padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 600; margin-bottom: 18px;">
+              {{ mensajeModeracion }}
+            </div>
+
+            <!-- Alertas recientes recibidas por el Moderador (US-09) -->
+            <div *ngIf="datosModeracion?.notificaciones_moderador?.length" class="tarjeta-blanca"
+                 style="margin-bottom: 20px; border-color: #f0c999; background: #fffaf2;">
+              <h3 style="font-size: 15px; font-weight: 700; color: #8c5800; margin-bottom: 10px;">
+                🔔 Alertas recibidas de obras sospechosas y apelaciones (US-09)
+              </h3>
+              <div *ngFor="let nm of datosModeracion.notificaciones_moderador"
+                   style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 0; border-top: 1px solid #f3e4cd; font-size: 13px;">
+                <div>
+                  <span *ngIf="nm.referencia_codigo" class="badge badge-alerta" style="margin-right: 8px;">{{ nm.referencia_codigo }}</span>
+                  <strong>{{ nm.titulo }}</strong>
+                  <p style="font-size: 12px; color: var(--texto-secundario); margin-top: 2px;">{{ nm.mensaje }}</p>
+                </div>
+                <span style="font-size: 11px; color: var(--texto-secundario); white-space: nowrap;">{{ nm.fecha }}</span>
+              </div>
             </div>
 
             <!-- Tarjeta de Evidencia del Modelo de IA Supervisado (Exigido en Cap. 2 y Cap. 3 del APF3) -->
@@ -1589,6 +1653,7 @@ export class EspacioArtistaComponent implements OnInit {
   obraIdParaEscanear: number | null = null;
   escaneandoUrl = false;
   resultadoEscaneoUrl: any = null;
+  errorEscaneoUrl = '';
 
   listaCoincidencias: any[] = [];
   filtroCoincidencias = 'Todas';
@@ -1631,6 +1696,7 @@ export class EspacioArtistaComponent implements OnInit {
   datosModeracion: any = null;
   casoModeracionActual: any = null;
   comentarioModeradorInput = '';
+  mensajeModeracion = '';
 
   constructor(private api: ApiService, private router: Router) {}
 
@@ -1667,6 +1733,9 @@ export class EspacioArtistaComponent implements OnInit {
   }
 
   cambiarSeccion(nueva: any): void {
+    if (nueva === 'moderacion' && this.perfil?.rol !== 'moderador') return;
+    if (nueva === 'admin_planes' && this.perfil?.rol !== 'dueno') return;
+
     this.seccionActual = nueva;
     this.mostrarPanelNotificaciones = false;
 
@@ -1803,6 +1872,11 @@ export class EspacioArtistaComponent implements OnInit {
       return;
     }
 
+    if (this.formObra.es_inspirada && !this.formObra.obra_inspirada_id) {
+      this.errorCargaObra = 'Selecciona una obra de referencia del catálogo para declarar inspiración (US-08).';
+      return;
+    }
+
     const fd = new FormData();
     fd.append('titulo', this.formObra.titulo.trim());
     fd.append('descripcion', this.formObra.descripcion || '');
@@ -1846,11 +1920,31 @@ export class EspacioArtistaComponent implements OnInit {
     });
   }
 
+  async descargarObraProtegida(): Promise<void> {
+    const url = this.obraActualDetalle?.url_imagen;
+    if (!url) return;
+    const nombre = url.split('/').pop() || `${this.obraActualDetalle?.codigo_obra || 'obra'}_protegida.png`;
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error('Error HTTP');
+      const blob = await resp.blob();
+      const objUrl = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = objUrl;
+      a.download = nombre;
+      a.click();
+      URL.revokeObjectURL(objUrl);
+    } catch {
+      window.open(url, '_blank');
+    }
+  }
+
   // ================= FLUJO MONITOREO POR URL Y COINCIDENCIAS =================
   ejecutarEscaneoUrl(): void {
     if (!this.urlTemporalInput.trim()) return;
     this.escaneandoUrl = true;
     this.resultadoEscaneoUrl = null;
+    this.errorEscaneoUrl = '';
 
     this.api.escanearUrlTemporal(this.urlTemporalInput.trim(), this.obraIdParaEscanear).subscribe({
       next: (res) => {
@@ -1862,7 +1956,10 @@ export class EspacioArtistaComponent implements OnInit {
       },
       error: (err) => {
         this.escaneandoUrl = false;
-        alert(err.error?.detail || 'No se pudo analizar la URL ingresada.');
+        const det = err.error?.detail;
+        this.errorEscaneoUrl = typeof det === 'string'
+          ? det
+          : (Array.isArray(det) ? det.map((d: any) => d.msg).join(' · ') : 'No se pudo analizar la URL ingresada.');
       }
     });
   }
@@ -1900,6 +1997,11 @@ export class EspacioArtistaComponent implements OnInit {
     });
   }
 
+  seleccionarCoincidenciaParaReporte(coincidenciaId: number): void {
+    if (!coincidenciaId) return;
+    this.api.obtenerDetalleCoincidencia(coincidenciaId).subscribe((d) => (this.coincidenciaActual = d));
+  }
+
   descargarReportePdf(): void {
     const idCaso = this.coincidenciaActual?.id || 1;
     window.open(this.api.obtenerUrlDescargaPdf(idCaso), '_blank');
@@ -1914,7 +2016,15 @@ export class EspacioArtistaComponent implements OnInit {
   }
 
   // ================= FLUJO ADMIN PLANES (US-06) Y MÉTRICAS DUEÑO (US-12) =================
+  mostrarInfoSuscripcionArtista(): void {
+    const plan = this.perfil?.nombre_plan || 'Creador';
+    const precio = this.perfil?.precio_plan ?? 39.9;
+    const limite = this.perfil?.limite_obras_plan || 50;
+    alert(`Plan activo: ${plan} (S/${precio}/mes · hasta ${limite} obras protegidas).`);
+  }
+
   abrirGestionPlanesAdmin(): void {
+    if (this.perfil?.rol !== 'dueno') return;
     this.modoRolVista = 'dueno';
     this.seccionActual = 'admin_planes';
     this.modoAdminPlan = 'listado';
@@ -1999,11 +2109,19 @@ export class EspacioArtistaComponent implements OnInit {
   // ================= FLUJO PERFIL (US-07) Y MODERACIÓN (US-09 / US-10) =================
   guardarCambiosPerfil(): void {
     this.mensajePerfilGuardado = '';
+    const clave = (this.formPerfil.nueva_contrasena || '').trim();
+    if (clave.length > 0 && clave.length < 8) {
+      alert('La nueva contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
     this.api.actualizarPerfil(this.formPerfil).subscribe({
       next: (resp) => {
         this.mensajePerfilGuardado = resp.mensaje;
         this.formPerfil.nueva_contrasena = '';
         this.cargarDatosIniciales();
+      },
+      error: (err) => {
+        alert(err.error?.detail || 'No se pudieron guardar los cambios del perfil.');
       }
     });
   }
@@ -2024,7 +2142,9 @@ export class EspacioArtistaComponent implements OnInit {
   }
 
   decidirObraSospechosa(obraId: number, decision: string): void {
-    this.api.revisarObraSospechosa(obraId, decision, 'Revisado por moderador').subscribe(() => {
+    this.mensajeModeracion = '';
+    this.api.revisarObraSospechosa(obraId, decision, 'Revisado por moderador').subscribe((resp) => {
+      this.mensajeModeracion = resp?.mensaje || `Obra marcada como ${decision}.`;
       this.api.obtenerCasosModeracion().subscribe((m) => (this.datosModeracion = m));
     });
   }
