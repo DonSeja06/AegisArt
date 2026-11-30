@@ -4,28 +4,49 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 from aplicacion.nucleo.base_datos import obtener_bd
 from aplicacion.nucleo.configuracion import configuracion
+from aplicacion.nucleo.utilidades import formatear_fecha_es
 from aplicacion.nucleo.seguridad import (
     encriptar_contrasena,
     verificar_contrasena,
     crear_token_acceso,
-    obtener_usuario_actual
+    obtener_usuario_actual,
+    obtener_permisos_moderador,
 )
-from aplicacion.modelos.modelos_bd import Usuario, PlanSuscripcion, Obra
+from aplicacion.modelos.modelos_bd import (
+    Usuario, PlanSuscripcion, Obra, RegistroCorreo, Notificacion
+)
 from aplicacion.esquemas.esquemas_api import (
     RegistroUsuarioSolicitud,
     InicioSesionSolicitud,
     RecuperarCuentaSolicitud,
     CambiarContrasenaSolicitud,
-    ActualizarPerfilSolicitud
+    ActualizarPerfilSolicitud,
+    PreferenciasTemaSolicitud,
+    MetodoPagoSolicitud,
 )
 
-enrutador = APIRouter(prefix="/api/autenticacion", tags=["Autenticación y Perfil (US-01, US-07)"])
+enrutador = APIRouter(prefix="/api/autenticacion", tags=["Autenticación, Perfil y Preferencias"])
+
+
+def _serializar_usuario(usuario: Usuario) -> dict:
+    return {
+        "id": usuario.id,
+        "nombre_apellido": usuario.nombre_apellido,
+        "dni": usuario.dni,
+        "correo": usuario.correo,
+        "celular": usuario.celular,
+        "especialidad": usuario.especialidad,
+        "rol": usuario.rol,
+        "activo": bool(usuario.activo),
+        "tema_preferido": usuario.tema_preferido or "claro",
+        "permisos_moderador": obtener_permisos_moderador(usuario),
+    }
 
 
 @enrutador.post("/registro")
 def registrar_usuario(datos: RegistroUsuarioSolicitud, bd: Session = Depends(obtener_bd)):
     """
-    US-01: Crea una cuenta personal para acceder de manera segura a AegisArt.
+    Crea una cuenta personal para acceder de manera segura a AegisArt.
     """
     correo_limpio = datos.correo.strip().lower()
     if bd.query(Usuario).filter(Usuario.correo == correo_limpio).first():
@@ -44,6 +65,8 @@ def registrar_usuario(datos: RegistroUsuarioSolicitud, bd: Session = Depends(obt
         contrasena_hash=encriptar_contrasena(datos.contrasena.strip()),
         especialidad="Artista digital",
         rol="artista",
+        activo=True,
+        tema_preferido="claro",
         plan_id=plan_base.id if plan_base else None
     )
     bd.add(nuevo_usuario)
@@ -53,30 +76,21 @@ def registrar_usuario(datos: RegistroUsuarioSolicitud, bd: Session = Depends(obt
     token = crear_token_acceso({"sub": nuevo_usuario.correo, "rol": nuevo_usuario.rol})
 
     return {
-        "mensaje": f"Bienvenida, {nuevo_usuario.nombre_apellido.split()[0]}. Tu cuenta de AegisArt se creó correctamente. Ya puedes empezar a proteger tus obras.",
+        "mensaje": f"¡Hola, {nuevo_usuario.nombre_apellido.split()[0]}! Tu cuenta de AegisArt se creó correctamente. Ya puedes empezar a proteger tus obras.",
         "token_acceso": token,
-        "usuario": {
-            "id": nuevo_usuario.id,
-            "nombre_apellido": nuevo_usuario.nombre_apellido,
-            "dni": nuevo_usuario.dni,
-            "correo": nuevo_usuario.correo,
-            "celular": nuevo_usuario.celular,
-            "especialidad": nuevo_usuario.especialidad,
-            "rol": nuevo_usuario.rol
-        }
+        "usuario": _serializar_usuario(nuevo_usuario)
     }
 
 
 @enrutador.post("/iniciar-sesion")
 def iniciar_sesion(datos: InicioSesionSolicitud, bd: Session = Depends(obtener_bd)):
     """
-    US-01: Inicio de sesión con correo y contraseña.
-    Si la base de datos está vacía tras reiniciar la PC, carga las semillas automáticamente.
+    Inicio de sesión con correo y contraseña.
+    Si la base de datos está vacía, ejecuta la carga inicial automáticamente.
     """
     correo_limpio = datos.correo.strip().lower()
     clave_limpia = datos.contrasena.strip()
 
-    # Si aún no existen usuarios en la BD, ejecutar la carga inicial automáticamente
     if bd.query(Usuario).count() == 0:
         from inicializar_bd import inicializar_datos
         inicializar_datos()
@@ -88,9 +102,14 @@ def iniciar_sesion(datos: InicioSesionSolicitud, bd: Session = Depends(obtener_b
             detail="Correo electrónico o contraseña incorrectos."
         )
 
+    if hasattr(usuario, "activo") and not usuario.activo:
+        raise HTTPException(
+            status_code=403,
+            detail="Tu cuenta se encuentra suspendida. Comunícate con el administrador."
+        )
+
     es_valida = verificar_contrasena(clave_limpia, usuario.contrasena_hash)
 
-    # Garantizar acceso a las 3 cuentas semilla del prototipo con la clave 'aegisart123'
     correos_semilla = {"nayelis@gmail.com", "moderador@aegisart.pe", "admin@aegisart.pe"}
     if not es_valida and correo_limpio in correos_semilla and clave_limpia == "aegisart123":
         usuario.contrasena_hash = encriptar_contrasena("aegisart123")
@@ -107,22 +126,14 @@ def iniciar_sesion(datos: InicioSesionSolicitud, bd: Session = Depends(obtener_b
     return {
         "mensaje": "Te damos la bienvenida",
         "token_acceso": token,
-        "usuario": {
-            "id": usuario.id,
-            "nombre_apellido": usuario.nombre_apellido,
-            "dni": usuario.dni,
-            "correo": usuario.correo,
-            "celular": usuario.celular,
-            "especialidad": usuario.especialidad,
-            "rol": usuario.rol
-        }
+        "usuario": _serializar_usuario(usuario)
     }
 
 
 @enrutador.post("/recuperar-cuenta")
 def solicitar_recuperacion_cuenta(datos: RecuperarCuentaSolicitud, bd: Session = Depends(obtener_bd)):
     """
-    US-07: Solicita recuperación de contraseña generando un enlace/token válido por 15 minutos.
+    Solicita recuperación de contraseña generando un código temporal válido por 15 minutos.
     """
     usuario = bd.query(Usuario).filter(Usuario.correo == datos.correo.strip().lower()).first()
     token_generado = None
@@ -136,7 +147,7 @@ def solicitar_recuperacion_cuenta(datos: RecuperarCuentaSolicitud, bd: Session =
         bd.commit()
 
     return {
-        "mensaje": "Si el correo está registrado, recibirás un enlace válido durante 15 minutos.",
+        "mensaje": "Si el correo está registrado, recibirás un código de recuperación válido durante 15 minutos.",
         "token_demo_prototipo": token_generado
     }
 
@@ -144,16 +155,16 @@ def solicitar_recuperacion_cuenta(datos: RecuperarCuentaSolicitud, bd: Session =
 @enrutador.post("/restablecer-contrasena")
 def restablecer_contrasena(datos: CambiarContrasenaSolicitud, bd: Session = Depends(obtener_bd)):
     """
-    US-07: Permite restablecer o actualizar la contraseña para recuperar acceso a obras y certificados.
+    Permite restablecer la contraseña validando token y vigencia de 15 minutos.
     """
     usuario = bd.query(Usuario).filter(Usuario.correo == datos.correo.strip().lower()).first()
     if not usuario:
         raise HTTPException(status_code=404, detail="No se encontró una cuenta asociada a ese correo.")
 
-    if not datos.token_recuperacion or not usuario.token_recuperacion or usuario.token_recuperacion != datos.token_recuperacion:
-        raise HTTPException(status_code=400, detail="El código o enlace de recuperación es obligatorio o no es válido.")
+    if not datos.token_recuperacion or not usuario.token_recuperacion or usuario.token_recuperacion != datos.token_recuperacion.strip():
+        raise HTTPException(status_code=400, detail="El código de recuperación es obligatorio o no es válido.")
     if usuario.expiracion_token and datetime.utcnow() > usuario.expiracion_token:
-        raise HTTPException(status_code=400, detail="El enlace de recuperación ha expirado (15 minutos).")
+        raise HTTPException(status_code=400, detail="El código de recuperación ha expirado (15 minutos). Solicita uno nuevo.")
 
     usuario.contrasena_hash = encriptar_contrasena(datos.nueva_contrasena.strip())
     usuario.token_recuperacion = None
@@ -169,7 +180,7 @@ def obtener_perfil(
     bd: Session = Depends(obtener_bd)
 ):
     """
-    Obtiene los datos para la pantalla 'Tu perfil creativo' y la barra lateral.
+    Obtiene los datos para 'Tu perfil creativo', preferencias y barra lateral.
     """
     total_obras = bd.query(Obra).filter(Obra.autor_id == usuario_actual.id).count()
     plan = usuario_actual.plan
@@ -182,6 +193,9 @@ def obtener_perfil(
         "celular": usuario_actual.celular,
         "especialidad": usuario_actual.especialidad,
         "rol": usuario_actual.rol,
+        "activo": bool(usuario_actual.activo),
+        "tema_preferido": usuario_actual.tema_preferido or "claro",
+        "permisos_moderador": obtener_permisos_moderador(usuario_actual),
         "obras_protegidas_actuales": total_obras,
         "limite_obras_plan": 50 if not plan else plan.obras_protegidas,
         "nombre_plan": plan.nombre if plan else "Creador",
@@ -199,17 +213,112 @@ def actualizar_perfil(
     bd: Session = Depends(obtener_bd)
 ):
     """
-    US-07: Actualiza los datos en 'Tu perfil creativo' y permite cambiar la contraseña desde Configuración.
+    Actualiza los datos personales y opcionalmente la contraseña desde Configuración.
     """
     nuevo_correo = datos.correo.strip().lower()
     if nuevo_correo != usuario_actual.correo and bd.query(Usuario).filter(Usuario.correo == nuevo_correo).first():
         raise HTTPException(status_code=400, detail="Este correo electrónico ya está en uso por otra cuenta.")
+
+    if datos.nueva_contrasena is not None and datos.nueva_contrasena.strip() != "":
+        clave_nueva = datos.nueva_contrasena.strip()
+        if len(clave_nueva) < 8:
+            raise HTTPException(status_code=400, detail="La nueva contraseña debe tener al menos 8 caracteres.")
+        if len(clave_nueva) > 100:
+            raise HTTPException(status_code=400, detail="La nueva contraseña no puede superar los 100 caracteres.")
+        usuario_actual.contrasena_hash = encriptar_contrasena(clave_nueva)
+
     usuario_actual.nombre_apellido = datos.nombre_apellido.strip()
     usuario_actual.correo = nuevo_correo
     usuario_actual.especialidad = datos.especialidad.strip()
 
-    if datos.nueva_contrasena and len(datos.nueva_contrasena.strip()) >= 8:
-        usuario_actual.contrasena_hash = encriptar_contrasena(datos.nueva_contrasena.strip())
-
     bd.commit()
     return {"mensaje": "Cambios guardados correctamente en tu perfil creativo."}
+
+
+@enrutador.put("/preferencias-tema")
+def actualizar_preferencia_tema(
+    datos: PreferenciasTemaSolicitud,
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd)
+):
+    """
+    Persiste la preferencia de modo claro u oscuro del usuario.
+    """
+    usuario_actual.tema_preferido = datos.tema
+    bd.commit()
+    return {
+        "mensaje": f"Apariencia actualizada a modo {datos.tema}.",
+        "tema_preferido": usuario_actual.tema_preferido,
+    }
+
+
+@enrutador.put("/metodo-pago")
+def actualizar_metodo_pago(
+    datos: MetodoPagoSolicitud,
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd)
+):
+    usuario_actual.metodo_pago_resumen = f"Visa terminada en {datos.ultimos_4} · vence {datos.vencimiento}"
+    bd.commit()
+    return {
+        "mensaje": "Método de pago actualizado correctamente.",
+        "metodo_pago_resumen": usuario_actual.metodo_pago_resumen,
+    }
+
+
+@enrutador.get("/correos-recibidos")
+def listar_correos_notificacion(
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd)
+):
+    """
+    Devuelve los avisos enviados por correo electrónico a la cuenta del artista
+    (por ejemplo, cuando otro artista cita una obra suya como inspiración).
+    """
+    correos = bd.query(RegistroCorreo).filter(
+        RegistroCorreo.destinatario_id == usuario_actual.id
+    ).order_by(RegistroCorreo.id.desc()).limit(30).all()
+
+    return [
+        {
+            "id": c.id,
+            "destinatario_correo": c.destinatario_correo,
+            "asunto": c.asunto,
+            "cuerpo_resumen": c.cuerpo_resumen,
+            "cuerpo_html": c.cuerpo_html,
+            "tipo": c.tipo,
+            "estado_envio": c.estado_envio,
+            "fecha_envio": formatear_fecha_es(c.fecha_envio, "corto_coma") + " · " + c.fecha_envio.strftime("%H:%M"),
+        }
+        for c in correos
+    ]
+
+
+@enrutador.put("/notificaciones/{notif_id}/leer")
+def marcar_notificacion_leida(
+    notif_id: int,
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd)
+):
+    notif = bd.query(Notificacion).filter(
+        Notificacion.id == notif_id,
+        Notificacion.usuario_destino_id == usuario_actual.id
+    ).first()
+    if not notif:
+        raise HTTPException(status_code=404, detail="Notificación no encontrada.")
+    notif.leida = True
+    bd.commit()
+    return {"mensaje": "Notificación marcada como leída."}
+
+
+@enrutador.put("/notificaciones/leer-todas")
+def marcar_todas_leidas(
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd)
+):
+    bd.query(Notificacion).filter(
+        Notificacion.usuario_destino_id == usuario_actual.id,
+        Notificacion.leida == False
+    ).update({"leida": True})
+    bd.commit()
+    return {"mensaje": "Todas las notificaciones fueron marcadas como leídas."}

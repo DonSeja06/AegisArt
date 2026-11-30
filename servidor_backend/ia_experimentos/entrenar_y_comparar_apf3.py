@@ -25,7 +25,7 @@ import cv2
 import numpy as np
 import pandas as pd
 import imagehash
-from PIL import Image, ImageDraw, ImageFilter, ImageEnhance, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageEnhance, ImageFont, ImageOps
 
 from sklearn.model_selection import GroupShuffleSplit, StratifiedKFold, cross_val_score, learning_curve
 from sklearn.inspection import permutation_importance
@@ -184,6 +184,28 @@ def generar_obra_artistica_base(seed: int, tema: str, ancho: int = 320, alto: in
             r = int(rng.integers(12, 42))
             draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(30, 30, 45, 220), width=2)
 
+    elif tema == "grabado_tinta_densa":
+        # Grabado artístico de tinta densa (entramado cruzado / crosshatching con alta densidad Canny)
+        draw.rectangle([0, 0, ancho, alto], fill=(240, 237, 228, 255))
+        tinta_osc = (24, 22, 30, 240)
+        paso = int(rng.integers(5, 8))
+        for x in range(-alto, ancho + alto, paso):
+            draw.line([(x, 0), (x + alto // 2, alto)], fill=tinta_osc, width=1)
+        for y in range(0, alto, paso + 1):
+            draw.line([(0, y), (ancho, y + int(rng.integers(-8, 8)))], fill=(40, 38, 52, 220), width=1)
+        for _ in range(28):
+            cx, cy = int(rng.integers(25, ancho - 25)), int(rng.integers(25, alto - 25))
+            r = int(rng.integers(10, 40))
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r], outline=(15, 15, 22, 235), width=2)
+
+    elif tema == "acuarela_suave":
+        draw.rectangle([0, 0, ancho, alto], fill=(244, 240, 235, 255))
+        for _ in range(int(rng.integers(6, 11))):
+            cx, cy = int(rng.integers(30, ancho - 30)), int(rng.integers(30, alto - 30))
+            r = int(rng.integers(30, 80))
+            col = tuple(int(v) for v in rng.integers(145, 225, size=3)) + (110,)
+            draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=col)
+
     elif tema == "pastel_minimalista":
         for _ in range(int(rng.integers(5, 10))):
             cx, cy = int(rng.integers(35, ancho - 35)), int(rng.integers(35, alto - 35))
@@ -322,8 +344,8 @@ def extraer_embeddings_clip_lote(imagenes_pil: list[Image.Image], batch_size: in
 
 def construir_corpus_y_dataset() -> pd.DataFrame:
     """
-    Construye 30 obras base (6 temas variados) y genera 10 evaluaciones reales por obra (300 filas):
-    - Split estricto por `grupo_obra_base` (24 obras train = 240, 6 obras test = 60 -> 80/20 sin fuga).
+    Construye 36 obras base (incluyendo grabado de tinta densa y acuarela) y genera 10 evaluaciones reales por obra (360 filas):
+    - Split estricto por `grupo_obra_base` (28 obras train = 280, 8 obras test = 80 -> sin fuga).
     """
     temas = [
         "paisaje_montana",
@@ -336,17 +358,17 @@ def construir_corpus_y_dataset() -> pd.DataFrame:
         "ondas_terreno",
         "surreal_organico",
         "neon_abstracto",
+        "grabado_tinta_densa",
+        "acuarela_suave",
     ]
-    n_obras_base = 30
+    n_obras_base = 36
     obras_base = []
-    # Usar 20 obras distintas para el catálogo de referencia y reservar estilos totalmente distintos para originales
     for i in range(n_obras_base):
         tema = temas[i % 6]
         img = generar_obra_artistica_base(seed=1000 + i * 37, tema=tema)
         obras_base.append({"id_base": i, "tema": tema, "img": img})
 
-    # Precalcular huellas de catálogo de las 30 obras base (como obras ya protegidas en AegisArt)
-    print("1. Extrayendo huellas CLIP y pHash del catálogo base (30 obras)...")
+    print("1. Extrayendo huellas CLIP y pHash del catálogo base (36 obras)...")
     clip_base = extraer_embeddings_clip_lote([o["img"] for o in obras_base])
     for idx, o in enumerate(obras_base):
         o["phash"] = str(imagehash.phash(o["img"]))
@@ -365,39 +387,41 @@ def construir_corpus_y_dataset() -> pd.DataFrame:
             w, h = img_ref.size
 
             # --- 5 casos SEGURA (Clase 0) para esta obra base ---
-            # 1) Obra original nueva de estilo distinto al catálogo (baja/media similitud CLIP & pHash real)
-            tema_distinto = temas[6 + (idx % 4)]
+            # 1) Obra original nueva de estilo distinto (incluye acuarela suave y grabado tinta densa)
+            tema_distinto = temas[6 + (idx % 6)]
             ori_nueva = generar_obra_artistica_base(seed=5000 + idx * 53, tema=tema_distinto)
             candidatos.append((idx, ori_nueva, 0, False, 0, f"original_independiente_{idx}"))
 
-            # 2) Obra original retrato cálido o geométrico (prueba cero sesgo por tonos cálidos)
+            # 2) Obra original retrato cálido o constelación nocturna
             ori_calida = generar_obra_artistica_base(seed=7000 + idx * 41, tema="retrato_calido" if idx % 2 == 0 else "constelacion_nocturna")
             candidatos.append((idx, ori_calida, 0, False, 0, f"original_calida_{idx}"))
 
-            # 3) Derivada autorizada US-08 (recorte 12% + cambio de color, declarada_inspirada=1)
+            # 3) Derivada autorizada con declaración de inspiración (recorte 12% + cambio de color)
             crop_box = (int(w * 0.06), int(h * 0.06), int(w * 0.94), int(h * 0.94))
             der_1 = ImageEnhance.Color(img_ref.crop(crop_box).resize((w, h))).enhance(1.35)
             candidatos.append((idx, der_1, 1, False, 0, f"derivada_declarada_us08_crop_{idx}"))
 
-            # 4) Derivada autorizada US-08 (ajuste suave / rotación, declarada_inspirada=1)
+            # 4) Derivada autorizada con declaración de inspiración (ajuste de brillo + rotación leve)
             der_2 = ImageEnhance.Brightness(img_ref.rotate(3, resample=Image.Resampling.BILINEAR)).enhance(1.14)
             candidatos.append((idx, der_2, 1, False, 0, f"derivada_declarada_us08_rot_{idx}"))
 
-            # 5) Obra original pastel de bajo contraste o tinta lineal densa (evita sesgos en bordes/contraste)
-            tema_ext = "pastel_minimalista" if idx % 2 == 0 else "arte_lineal"
+            # 5) Obra original pastel de bajo contraste o grabado de tinta densa (cero sesgo en bordes densos)
+            tema_ext = ["pastel_minimalista", "arte_lineal", "grabado_tinta_densa"][idx % 3]
             ori_mix = generar_obra_artistica_base(seed=9000 + idx * 61, tema=tema_ext)
             candidatos.append((idx, ori_mix, 0, False, 0, f"original_{tema_ext}_{idx}"))
 
             # --- 5 casos SOSPECHOSA (Clase 1) para esta obra base ---
-            # 6) Copia no declarada: compresión JPEG calidad media + ligero zoom/reescalado
+            # 6) Copia no declarada: compresión JPEG calidad media + ligero reescalado
             ruta_jpg = os.path.join(tmpdir, f"copia_jpg_{idx}.jpg")
             img_ref.resize((int(w * 0.90), int(h * 0.90))).resize((w, h)).save(ruta_jpg, quality=46)
             copia_jpg = Image.open(ruta_jpg).convert("RGB")
             candidatos.append((idx, copia_jpg, 0, False, 1, f"plagio_compresion_{idx}"))
 
-            # 7) Copia no declarada: recorte más agresivo (10-20%) + ajuste de color
-            pct = float(rng.uniform(0.05, 0.10))
+            # 7) Copia no declarada: recorte (10-20%) + espejo ocasional + ajuste de color
+            pct = float(rng.uniform(0.05, 0.11))
             copia_crop = img_ref.crop((int(w * pct), int(h * pct), int(w * (1 - pct)), int(h * (1 - pct)))).resize((w, h))
+            if idx % 3 == 0:
+                copia_crop = ImageOps.mirror(copia_crop)
             copia_crop = ImageEnhance.Color(copia_crop).enhance(float(rng.uniform(0.65, 1.45)))
             candidatos.append((idx, copia_crop, 0, False, 1, f"plagio_recorte_color_{idx}"))
 
@@ -405,7 +429,7 @@ def construir_corpus_y_dataset() -> pd.DataFrame:
             copia_blur = ImageEnhance.Brightness(img_ref.filter(ImageFilter.GaussianBlur(radius=1.1))).enhance(float(rng.uniform(0.8, 1.25)))
             candidatos.append((idx, copia_blur, 0, False, 1, f"plagio_blur_brillo_{idx}"))
 
-            # 9) Re-subida de obra protegida conservando marca DCT/DWT ajena (la mitad intenta eludir marcando US-08)
+            # 9) Re-subida de obra protegida conservando marca DCT/DWT ajena (la mitad intenta eludir marcando inspiración)
             ruta_marc = os.path.join(tmpdir, f"marcada_{idx}.png")
             img_prot.save(ruta_marc)
             tiene_marca, _ = extraer_y_verificar_marca_dct_dwt(ruta_marc)
@@ -423,12 +447,14 @@ def construir_corpus_y_dataset() -> pd.DataFrame:
 
         filas = []
         for idx_c, (id_base, img_pil, decl_us08, marca_ajena, target, escenario) in enumerate(candidatos):
-            phash_cand = imagehash.phash(img_pil)
+            cw, ch = img_pil.size
+            phash_vistas = [
+                imagehash.phash(img_pil),
+                imagehash.phash(ImageOps.mirror(img_pil)),
+                imagehash.phash(img_pil.crop((int(cw * 0.12), int(ch * 0.12), int(cw * 0.88), int(ch * 0.88)))),
+            ]
             vec_clip_cand = clips_cand[idx_c]
 
-            # Comparación real contra el catálogo de obras protegidas
-            # Para copias/derivadas de obra `id_base`, se compara contra todo el catálogo (que incluye la obra base original)
-            # Para obras nuevas independientes `original_*`, se compara contra las otras obras existentes del catálogo
             mejor_total = 0.0
             mejor_phash = 0.0
             mejor_clip = 0.0
@@ -436,8 +462,11 @@ def construir_corpus_y_dataset() -> pd.DataFrame:
             for cat in obras_base:
                 if escenario.startswith("original_") and cat["id_base"] == id_base:
                     continue
-                dist_h = imagehash.hex_to_hash(cat["phash"]) - phash_cand
-                s_phash = max(0.0, round((1.0 - (dist_h / 64.0)) * 100.0, 1))
+                cat_h = imagehash.hex_to_hash(cat["phash"])
+                s_phash = max(
+                    max(0.0, round((1.0 - ((cat_h - pv) / 64.0)) * 100.0, 1))
+                    for pv in phash_vistas
+                )
                 s_clip = calcular_similitud_coseno_clip(cat["clip"], vec_clip_cand)
                 s_comb = round((s_phash * 0.55) + (s_clip * 0.45), 2)
                 if s_comb > mejor_total:
@@ -512,7 +541,7 @@ def evaluar_no_supervisados(X_train_scaled, X_test_scaled, y_test) -> list[dict]
     return resultados
 
 
-def dibujar_grafica_comparativa(resultados: list[dict], ruta_salida: Path):
+def dibujar_grafica_comparativa(resultados: list[dict], n_test: int, ruta_salida: Path):
     ancho, alto = 1120, 620
     img = Image.new("RGB", (ancho, alto), (255, 255, 255))
     draw = ImageDraw.Draw(img)
@@ -521,7 +550,7 @@ def dibujar_grafica_comparativa(resultados: list[dict], ruta_salida: Path):
     f_lbl = cargar_fuente(13)
     f_val = cargar_fuente(12)
 
-    draw.text((40, 24), "Comparativa Empirica de Algoritmos ML — AegisArt (Test 20% = 60 obras no vistas)", fill=(34, 28, 53), font=f_tit)
+    draw.text((40, 24), f"Comparativa Empírica de Algoritmos ML — AegisArt (Test = {n_test} obras no vistas)", fill=(34, 28, 53), font=f_tit)
     draw.text((40, 54), "Aprendizaje Supervisado vs No Supervisado sobre huellas reales (pHash + CLIP + DCT/DWT + OpenCV)", fill=(102, 95, 128), font=f_sub)
 
     # Leyenda
@@ -563,7 +592,7 @@ def dibujar_grafica_comparativa(resultados: list[dict], ruta_salida: Path):
     img.save(ruta_salida)
 
 
-def dibujar_matriz_confusion(cm: list[list[int]], nombre_modelo: str, acc: float, f1: float, ruta_salida: Path):
+def dibujar_matriz_confusion(cm: list[list[int]], nombre_modelo: str, acc: float, f1: float, n_test: int, ruta_salida: Path):
     ancho, alto = 760, 560
     img = Image.new("RGB", (ancho, alto), (255, 255, 255))
     draw = ImageDraw.Draw(img)
@@ -573,7 +602,7 @@ def dibujar_matriz_confusion(cm: list[list[int]], nombre_modelo: str, acc: float
     f_lbl = cargar_fuente(15)
 
     draw.text((40, 24), f"Matriz de Confusión — {nombre_modelo}", fill=(34, 28, 53), font=f_tit)
-    draw.text((40, 54), f"Evaluación en 60 obras de prueba no vistas (20% split) · Accuracy: {acc}% · F1-Score: {f1}%", fill=(102, 95, 128), font=f_sub)
+    draw.text((40, 54), f"Evaluación en {n_test} obras de prueba no vistas · Accuracy: {acc}% · F1-Score: {f1}%", fill=(102, 95, 128), font=f_sub)
 
     etiquetas = ["Segura (0)", "Sospechosa (1)"]
     x_start, y_start, cell = 210, 145, 175
@@ -616,7 +645,7 @@ def dibujar_importancia_features(importancias: dict, ruta_salida: Path):
     f_lbl = cargar_fuente(13)
 
     draw.text((40, 24), "Importancia de Variables en Clasificación de Obras Sospechosas", fill=(34, 28, 53), font=f_tit)
-    draw.text((40, 52), "Contribución relativa de cada característica visual, perceptual y contextual (US-08 / US-09)", fill=(102, 95, 128), font=f_sub)
+    draw.text((40, 52), "Contribución relativa de cada característica visual, perceptual y declaración de inspiración", fill=(102, 95, 128), font=f_sub)
 
     x_lbl, x_bar, max_w, y0, paso = 40, 295, 480, 105, 40
     max_imp = max(v for _, v in items) or 1.0
@@ -642,7 +671,7 @@ def dibujar_pca_clases(X_test_scaled: np.ndarray, y_test: np.ndarray, km_labels:
     f_sub = cargar_fuente(13)
 
     draw.text((35, 20), "Proyección PCA 2D: Etiquetas Reales vs Clustering No Supervisado K-Means", fill=(34, 28, 53), font=f_tit)
-    draw.text((35, 48), "Demuestra por qué K-Means agrupa por textura/color y mezcla obras declaradas US-08 con copias sin declarar", fill=(102, 95, 128), font=f_sub)
+    draw.text((35, 48), "Demuestra por qué K-Means agrupa por textura/color y mezcla obras derivadas declaradas con copias sin declarar", fill=(102, 95, 128), font=f_sub)
 
     for panel_idx, (titulo, vals) in enumerate([("Etiquetas Reales (0=Segura, 1=Sospechosa)", y_test), ("Clusters K-Means (k=2, No Supervisado)", km_labels)]):
         px0 = 40 + panel_idx * 465
@@ -772,7 +801,7 @@ def ejecutar_benchmark_desde_dataframe(df: pd.DataFrame, generar_graficas: bool 
     modelos_sup = {
         "Árbol de Decisión (DT)": DecisionTreeClassifier(max_depth=5, min_samples_leaf=3, criterion="gini", random_state=42),
         "Random Forest": RandomForestClassifier(n_estimators=120, max_depth=6, random_state=42),
-        "Gradient Boosting": GradientBoostingClassifier(n_estimators=100, learning_rate=0.08, max_depth=3, random_state=42),
+        "Gradient Boosting": GradientBoostingClassifier(n_estimators=120, learning_rate=0.06, max_depth=3, min_samples_leaf=3, subsample=0.85, random_state=42),
         "Regresión Logística": Pipeline([("scaler", StandardScaler()), ("clf", LogisticRegression(max_iter=1000, random_state=42))]),
         "K-Vecinos (KNN, k=5)": Pipeline([("scaler", StandardScaler()), ("clf", KNeighborsClassifier(n_neighbors=5))]),
         "SVM (Kernel RBF)": Pipeline([("scaler", StandardScaler()), ("clf", SVC(kernel="rbf", probability=True, C=2.0, random_state=42))]),
@@ -782,7 +811,7 @@ def ejecutar_benchmark_desde_dataframe(df: pd.DataFrame, generar_graficas: bool 
     modelos_entrenados = {}
     skf = StratifiedKFold(n_splits=5, shuffle=True, random_state=42)
 
-    print("\n4. Benchmark de modelos (Train=240 / Test=60 obras base no vistas):")
+    print(f"\n4. Benchmark de modelos (Train={len(X_train)} / Test={len(X_test)} obras base no vistas):")
     for nombre, mod in modelos_sup.items():
         cv_f1 = round(float(cross_val_score(mod, X_train, y_train, cv=skf, scoring="f1").mean()) * 100, 2)
         mod.fit(X_train, y_train)
@@ -863,8 +892,8 @@ def ejecutar_benchmark_desde_dataframe(df: pd.DataFrame, generar_graficas: bool 
 
     if generar_graficas:
         km_vis = KMeans(n_clusters=2, random_state=42, n_init=20).fit(X_train_sc).predict(X_test_sc)
-        dibujar_grafica_comparativa(resultados, CARPETA_GRAFICAS / "comparativa_modelos_ia.png")
-        dibujar_matriz_confusion(matriz, nombre_elegido, mejor["accuracy_porcentaje"], mejor["f1_score_porcentaje"], CARPETA_GRAFICAS / "matriz_confusion_apf3.png")
+        dibujar_grafica_comparativa(resultados, len(y_test), CARPETA_GRAFICAS / "comparativa_modelos_ia.png")
+        dibujar_matriz_confusion(matriz, nombre_elegido, mejor["accuracy_porcentaje"], mejor["f1_score_porcentaje"], len(y_test), CARPETA_GRAFICAS / "matriz_confusion_apf3.png")
         dibujar_importancia_features(importancias, CARPETA_GRAFICAS / "importancia_caracteristicas.png")
         dibujar_pca_clases(X_test_sc, y_test, km_vis, CARPETA_GRAFICAS / "clustering_vs_supervisado_pca.png")
         dibujar_curva_aprendizaje(modelo_elegido, X, y, nombre_elegido, CARPETA_GRAFICAS / "curva_aprendizaje_apf3.png")
@@ -872,7 +901,7 @@ def ejecutar_benchmark_desde_dataframe(df: pd.DataFrame, generar_graficas: bool 
     resumen_metricas = {
         "algoritmo": f"{nombre_elegido} — scikit-learn",
         "tipo_aprendizaje": "Supervisado - Clasificación Binaria (Validado frente a K-Means e Isolation Forest)",
-        "variable_objetivo": "es_obra_sospechosa_target (0 = Obra Segura, 1 = Obra Sospechosa para Moderación US-09/US-10)",
+        "variable_objetivo": "es_obra_sospechosa_target (0 = Obra Segura, 1 = Obra Sospechosa para Moderación)",
         "features": FEATURES_MODELO,
         "total_registros_dataset": int(len(df)),
         "obras_base_distintas": int(df["grupo_obra_base"].nunique()),
@@ -901,7 +930,7 @@ def ejecutar_benchmark_desde_dataframe(df: pd.DataFrame, generar_graficas: bool 
             f"Se evaluaron 6 clasificadores supervisados y 2 algoritmos no supervisados (8 modelos en total) sobre {len(df)} muestras reales. "
             f"El aprendizaje supervisado ({nombre_elegido}, F1 Test={mejor['f1_score_porcentaje']}%, F1 CV={mejor['cv_f1_porcentaje']}%, "
             f"generalización OOD={mejor['cordura_dominio']}) superó ampliamente a K-Means e Isolation Forest "
-            "porque combina señales visuales/perceptuales (CLIP ViT-B/32, pHash, entropía, bordes Canny) con la regla contextual de autoría US-08 y marca DCT/DWT."
+            "porque combina señales visuales/perceptuales (CLIP ViT-B/32, pHash multivista, entropía, bordes Canny) con la declaración contextual de inspiración y marca DCT/DWT."
         ),
         "reglas_explicables": reglas_arbol,
     }

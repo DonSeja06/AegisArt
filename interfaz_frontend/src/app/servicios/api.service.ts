@@ -8,7 +8,9 @@ import { Observable } from 'rxjs';
 export class ApiService {
   private urlBase = 'http://localhost:8000/api';
 
-  constructor(private http: HttpClient) {}
+  constructor(private http: HttpClient) {
+    this.aplicarTema(this.obtenerTemaLocal());
+  }
 
   private obtenerCabeceras(): HttpHeaders {
     const token = localStorage.getItem('token_aegisart') || '';
@@ -19,9 +21,30 @@ export class ApiService {
     return headers;
   }
 
+  aplicarTema(tema: string): 'claro' | 'oscuro' {
+    const t = tema === 'oscuro' ? 'oscuro' : 'claro';
+    localStorage.setItem('tema_aegisart', t);
+    if (typeof document !== 'undefined') {
+      document.documentElement.setAttribute('data-theme', t === 'oscuro' ? 'dark' : 'light');
+    }
+    return t;
+  }
+
+  obtenerTemaLocal(): 'claro' | 'oscuro' {
+    const guardado = localStorage.getItem('tema_aegisart');
+    if (guardado === 'oscuro' || guardado === 'claro') {
+      return guardado;
+    }
+    const usr = this.obtenerUsuarioLocal();
+    return usr?.tema_preferido === 'oscuro' ? 'oscuro' : 'claro';
+  }
+
   guardarSesion(token: string, usuario: any): void {
     localStorage.setItem('token_aegisart', token);
     localStorage.setItem('usuario_aegisart', JSON.stringify(usuario));
+    if (usuario?.tema_preferido) {
+      this.aplicarTema(usuario.tema_preferido);
+    }
   }
 
   obtenerUsuarioLocal(): any {
@@ -37,7 +60,7 @@ export class ApiService {
     localStorage.removeItem('usuario_aegisart');
   }
 
-  // ================= US-01 y US-07: AUTENTICACIÓN Y PERFIL =================
+  // ================= AUTENTICACIÓN, PERFIL Y PREFERENCIAS =================
   registrarUsuario(datos: any): Observable<any> {
     return this.http.post(`${this.urlBase}/autenticacion/registro`, datos);
   }
@@ -62,7 +85,45 @@ export class ApiService {
     return this.http.put(`${this.urlBase}/autenticacion/perfil`, datos, { headers: this.obtenerCabeceras() });
   }
 
-  // ================= US-02, US-03, US-04, US-08, US-09: OBRAS =================
+  actualizarPreferenciaTema(tema: 'claro' | 'oscuro'): Observable<any> {
+    return this.http.put(
+      `${this.urlBase}/autenticacion/preferencias-tema`,
+      { tema },
+      { headers: this.obtenerCabeceras() }
+    );
+  }
+
+  actualizarMetodoPago(datos: any): Observable<any> {
+    return this.http.put(
+      `${this.urlBase}/autenticacion/metodo-pago`,
+      datos,
+      { headers: this.obtenerCabeceras() }
+    );
+  }
+
+  listarCorreosRecibidos(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.urlBase}/autenticacion/correos-recibidos`, {
+      headers: this.obtenerCabeceras()
+    });
+  }
+
+  marcarNotificacionLeida(notifId: number): Observable<any> {
+    return this.http.put(
+      `${this.urlBase}/autenticacion/notificaciones/${notifId}/leer`,
+      {},
+      { headers: this.obtenerCabeceras() }
+    );
+  }
+
+  marcarTodasNotificacionesLeidas(): Observable<any> {
+    return this.http.put(
+      `${this.urlBase}/autenticacion/notificaciones/leer-todas`,
+      {},
+      { headers: this.obtenerCabeceras() }
+    );
+  }
+
+  // ================= OBRAS, EXPLORACIÓN Y REPORTES DE AUTORÍA =================
   obtenerResumenInicio(): Observable<any> {
     return this.http.get(`${this.urlBase}/obras/resumen-inicio`, { headers: this.obtenerCabeceras() });
   }
@@ -73,7 +134,34 @@ export class ApiService {
   }
 
   listarCatalogoInspiracion(): Observable<any[]> {
-    return this.http.get<any[]>(`${this.urlBase}/obras/catalogo-inspiracion`);
+    return this.http.get<any[]>(`${this.urlBase}/obras/catalogo-inspiracion`, {
+      headers: this.obtenerCabeceras()
+    });
+  }
+
+  explorarCatalogoPublico(buscar: string = ''): Observable<any[]> {
+    const params = `?buscar=${encodeURIComponent(buscar)}`;
+    return this.http.get<any[]>(`${this.urlBase}/obras/explorar-catalogo${params}`, {
+      headers: this.obtenerCabeceras()
+    });
+  }
+
+  buscarSimilaresEnCatalogo(formData: FormData): Observable<any> {
+    return this.http.post(`${this.urlBase}/obras/buscar-similares-catalogo`, formData, {
+      headers: this.obtenerCabeceras()
+    });
+  }
+
+  reportarPlagioObra(obraId: number, formData: FormData): Observable<any> {
+    return this.http.post(`${this.urlBase}/obras/${obraId}/reportar-plagio`, formData, {
+      headers: this.obtenerCabeceras()
+    });
+  }
+
+  listarMisReportesPlagio(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.urlBase}/obras/mis-reportes-plagio`, {
+      headers: this.obtenerCabeceras()
+    });
   }
 
   protegerYRegistrarObra(formData: FormData): Observable<any> {
@@ -86,7 +174,7 @@ export class ApiService {
     return this.http.get(`${this.urlBase}/obras/${obraId}`, { headers: this.obtenerCabeceras() });
   }
 
-  // ================= US-05 y US-11: MONITOREO POR URL, COINCIDENCIAS Y PDF =================
+  // ================= MONITOREO, COINCIDENCIAS Y REPORTES PDF =================
   obtenerEstadoMonitoreo(): Observable<any> {
     return this.http.get(`${this.urlBase}/monitoreo/estado`, { headers: this.obtenerCabeceras() });
   }
@@ -99,11 +187,22 @@ export class ApiService {
     });
   }
 
-  listarCoincidencias(filtro: string = 'Todas'): Observable<any[]> {
-    return this.http.get<any[]>(
-      `${this.urlBase}/monitoreo/coincidencias?filtro=${encodeURIComponent(filtro)}`,
-      { headers: this.obtenerCabeceras() }
-    );
+  escanearArchivoSospechoso(formData: FormData): Observable<any> {
+    return this.http.post(`${this.urlBase}/monitoreo/escanear-archivo`, formData, {
+      headers: this.obtenerCabeceras()
+    });
+  }
+
+  listarCoincidencias(
+    filtro: string = 'Todas',
+    obraId?: number | null,
+    orden: string = 'similitud_desc'
+  ): Observable<any[]> {
+    let url = `${this.urlBase}/monitoreo/coincidencias?filtro=${encodeURIComponent(filtro)}&orden=${encodeURIComponent(orden)}`;
+    if (obraId) {
+      url += `&obra_id=${Number(obraId)}`;
+    }
+    return this.http.get<any[]>(url, { headers: this.obtenerCabeceras() });
   }
 
   obtenerDetalleCoincidencia(coincidenciaId: number): Observable<any> {
@@ -121,47 +220,111 @@ export class ApiService {
   }
 
   obtenerUrlDescargaPdf(coincidenciaId: number): string {
-    return `${this.urlBase}/monitoreo/coincidencias/${coincidenciaId}/descargar-reporte-pdf`;
+    const token = localStorage.getItem('token_aegisart') || '';
+    const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+    return `${this.urlBase}/monitoreo/coincidencias/${coincidenciaId}/descargar-reporte-pdf${qs}`;
   }
 
-  // ================= US-06: PLANES DE SUSCRIPCIÓN =================
+  // ================= PLANES DE SUSCRIPCIÓN Y PAGOS =================
   listarPlanes(buscar: string = '', estado: string = 'Todos los estados', periodicidad: string = 'Todas las periodicidades'): Observable<any[]> {
     const q = `?buscar=${encodeURIComponent(buscar)}&estado=${encodeURIComponent(estado)}&periodicidad=${encodeURIComponent(periodicidad)}`;
     return this.http.get<any[]>(`${this.urlBase}/planes${q}`);
   }
 
   crearPlan(datos: any): Observable<any> {
-    return this.http.post(`${this.urlBase}/planes`, datos);
+    return this.http.post(`${this.urlBase}/planes`, datos, { headers: this.obtenerCabeceras() });
   }
 
   actualizarPlan(planId: number, datos: any): Observable<any> {
-    return this.http.put(`${this.urlBase}/planes/${planId}`, datos);
+    return this.http.put(`${this.urlBase}/planes/${planId}`, datos, { headers: this.obtenerCabeceras() });
   }
 
-  // ================= US-09, US-10 y US-12: MODERACIÓN Y MÉTRICAS DUEÑO =================
+  cambiarMiSuscripcion(planId: number): Observable<any> {
+    return this.http.put(
+      `${this.urlBase}/planes/mi-suscripcion`,
+      { plan_id: planId },
+      { headers: this.obtenerCabeceras() }
+    );
+  }
+
+  listarMisPagos(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.urlBase}/planes/mis-pagos`, { headers: this.obtenerCabeceras() });
+  }
+
+  // ================= MODERACIÓN, EQUIPO Y PANEL DE ADMINISTRACIÓN =================
   obtenerCasosModeracion(): Observable<any> {
-    return this.http.get(`${this.urlBase}/moderacion-admin/casos`);
+    return this.http.get(`${this.urlBase}/moderacion-admin/casos`, { headers: this.obtenerCabeceras() });
   }
 
   resolverCasoModerador(casoId: number, decision: string, comentarios: string): Observable<any> {
     return this.http.put(`${this.urlBase}/moderacion-admin/casos/${casoId}/resolver`, {
       decision,
       comentarios
-    });
+    }, { headers: this.obtenerCabeceras() });
   }
 
   revisarObraSospechosa(obraId: number, decision: string, comentarios: string): Observable<any> {
     return this.http.put(`${this.urlBase}/moderacion-admin/obras-sospechosas/${obraId}/revisar`, {
       decision,
       comentarios
+    }, { headers: this.obtenerCabeceras() });
+  }
+
+  resolverReportePlagio(
+    reporteId: number,
+    decision: 'Aprobado' | 'Rechazado',
+    clasificacionCaso: string,
+    comentarios: string
+  ): Observable<any> {
+    return this.http.put(`${this.urlBase}/moderacion-admin/reportes-plagio/${reporteId}/resolver`, {
+      decision,
+      clasificacion_caso: clasificacionCaso,
+      comentarios
+    }, { headers: this.obtenerCabeceras() });
+  }
+
+  listarModeradores(): Observable<any[]> {
+    return this.http.get<any[]>(`${this.urlBase}/moderacion-admin/moderadores`, {
+      headers: this.obtenerCabeceras()
     });
   }
 
-  obtenerMetricasDueno(): Observable<any> {
-    return this.http.get(`${this.urlBase}/moderacion-admin/metricas-dueno`);
+  crearModerador(datos: any): Observable<any> {
+    return this.http.post(`${this.urlBase}/moderacion-admin/moderadores`, datos, {
+      headers: this.obtenerCabeceras()
+    });
   }
 
-  obtenerMetricasIaApf3(): Observable<any> {
-    return this.http.get(`${this.urlBase}/moderacion-admin/metricas-ia-apf3`);
+  actualizarPermisosModerador(modId: number, activo: boolean, permisos: Record<string, boolean>): Observable<any> {
+    return this.http.put(`${this.urlBase}/moderacion-admin/moderadores/${modId}/permisos`, {
+      activo,
+      permisos
+    }, { headers: this.obtenerCabeceras() });
+  }
+
+  obtenerMetricasDueno(): Observable<any> {
+    return this.http.get(`${this.urlBase}/moderacion-admin/metricas-dueno`, {
+      headers: this.obtenerCabeceras()
+    });
+  }
+
+  obtenerMetricasIa(): Observable<any> {
+    return this.http.get(`${this.urlBase}/moderacion-admin/metricas-ia-apf3`, {
+      headers: this.obtenerCabeceras()
+    });
+  }
+
+  // ================= CENTRO DE AYUDA =================
+  listarArticulosAyuda(q: string = '', categoria: string = 'Todas'): Observable<any> {
+    const params = `?q=${encodeURIComponent(q)}&categoria=${encodeURIComponent(categoria)}`;
+    return this.http.get(`${this.urlBase}/ayuda/articulos${params}`);
+  }
+
+  enviarConsultaAyuda(asunto: string, mensaje: string): Observable<any> {
+    return this.http.post(
+      `${this.urlBase}/ayuda/consultas`,
+      { asunto, mensaje },
+      { headers: this.obtenerCabeceras() }
+    );
   }
 }

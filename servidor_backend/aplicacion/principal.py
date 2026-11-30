@@ -1,4 +1,5 @@
 import os
+from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -9,22 +10,30 @@ from aplicacion.rutas import (
     rutas_obras,
     rutas_monitoreo,
     rutas_planes,
-    rutas_moderacion_admin
+    rutas_moderacion_admin,
+    rutas_ayuda,
 )
 
-# Asegurar que las tablas y carpetas de imágenes existan al arrancar
-Base.metadata.create_all(bind=motor_bd)
 os.makedirs("archivos_subidos/originales", exist_ok=True)
 os.makedirs("archivos_subidos/protegidas", exist_ok=True)
 os.makedirs("archivos_subidos/analizadas_url", exist_ok=True)
+os.makedirs("archivos_subidos/evidencias_plagio", exist_ok=True)
+
+
+@asynccontextmanager
+async def ciclo_vida_app(app: FastAPI):
+    if os.getenv("AEGISART_TESTING") != "1":
+        Base.metadata.create_all(bind=motor_bd)
+    yield
+
 
 app = FastAPI(
     title=configuracion.NOMBRE_PROYECTO,
     version=configuracion.VERSION,
-    description="API Backend en español para AegisArt (Sprints 1 y 2: US-01 a US-12)"
+    description="API Backend en español para AegisArt: protección contra IA, certificación Blockchain, monitoreo de copias y moderación.",
+    lifespan=ciclo_vida_app,
 )
 
-# Permitir peticiones desde el Frontend en Angular (puerto 4200)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -33,15 +42,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Servir imágenes estáticas (originales, protegidas y descargadas por URL)
 app.mount("/archivos", StaticFiles(directory="archivos_subidos"), name="archivos")
 
-# Registrar los enrutadores de las 12 Historias de Usuario
 app.include_router(rutas_autenticacion.enrutador)
 app.include_router(rutas_obras.enrutador)
 app.include_router(rutas_monitoreo.enrutador)
 app.include_router(rutas_planes.enrutador)
 app.include_router(rutas_moderacion_admin.enrutador)
+app.include_router(rutas_ayuda.enrutador)
 
 
 @app.get("/")
@@ -49,5 +57,5 @@ def estado_servidor():
     return {
         "sistema": "AegisArt API",
         "estado": "Operativo",
-        "alcance": "Sprint 1 y Sprint 2 (US-01 a US-12)"
+        "version": configuracion.VERSION,
     }

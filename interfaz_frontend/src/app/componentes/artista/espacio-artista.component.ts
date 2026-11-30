@@ -1,8 +1,27 @@
-import { Component, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { ApiService } from '../../servicios/api.service';
+
+type VistaEspacio =
+  | 'inicio'
+  | 'subir_obra'
+  | 'procesando'
+  | 'subida_exito'
+  | 'mis_obras'
+  | 'detalle_obra'
+  | 'certificados'
+  | 'monitoreo'
+  | 'coincidencias'
+  | 'comparar'
+  | 'explorar_reclamar'
+  | 'reportes'
+  | 'suscripciones'
+  | 'ayuda'
+  | 'configuracion'
+  | 'moderacion'
+  | 'admin_planes';
 
 @Component({
   selector: 'app-espacio-artista',
@@ -10,2146 +29,2745 @@ import { ApiService } from '../../servicios/api.service';
   imports: [CommonModule, FormsModule],
   template: `
     <div class="layout-espacio">
-      <!-- ================= BARRA LATERAL (SIDEBAR FIGMA) ================= -->
-      <!-- ================= BARRA LATERAL ESTRICTAMENTE SEPARADA POR ROL ================= -->
+      <!-- ================= BARRA LATERAL ================= -->
       <aside class="barra-lateral">
         <div>
-          <div class="marca-logo">
+          <div class="marca-logo" (click)="navegar('inicio')">
             <span class="icono-check-logo">✓</span>
             <span>Aegis<span style="color: var(--morado-primario);">Art</span></span>
           </div>
 
           <div class="caja-usuario-sidebar">
-            <div class="avatar-nc">{{ perfil?.iniciales || 'AA' }}</div>
-            <div>
-              <p style="font-size: 12px; font-weight: 700; color: var(--texto-principal);">
-                {{ perfil?.rol === 'dueno' ? 'Administración' : (perfil?.rol === 'moderador' ? 'Moderación' : 'Espacio personal') }}
-              </p>
-              <p style="font-size: 12px; color: var(--texto-secundario);">{{ perfil?.nombre_apellido }}</p>
+            <div class="avatar-nc">{{ perfil?.iniciales || 'AG' }}</div>
+            <div style="overflow: hidden;">
+              <div style="font-size: 13px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--texto-principal);">
+                {{ perfil?.nombre_apellido || 'Cargando...' }}
+              </div>
+              <div style="font-size: 11px; color: var(--texto-secundario);">
+                {{ etiquetaRolSidebar() }}
+              </div>
             </div>
           </div>
 
-          <!-- MENÚ EXCLUSIVO PARA ROL ARTISTA -->
-          <ng-container *ngIf="perfil?.rol === 'artista'">
-            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); letter-spacing: 0.8px; margin: 12px 10px 8px;">
-              TU ESPACIO CREATIVO
-            </p>
-            <nav>
-              <div class="nav-item" [class.activo]="seccionActual === 'inicio'" (click)="cambiarSeccion('inicio')">
-                <span>⌂ Inicio</span>
-              </div>
-              <div class="nav-item" [class.activo]="seccionActual === 'mis_obras' || seccionActual === 'detalle_obra'" (click)="cambiarSeccion('mis_obras')">
-                <span>▦ Mis obras</span>
-              </div>
-              <div class="nav-item" [class.activo]="seccionActual === 'proteger' || seccionActual === 'procesando'" (click)="iniciarFlujoProteger()">
-                <span>✦ Proteger obra</span>
-              </div>
-              <div class="nav-item" [class.activo]="seccionActual === 'monitoreo'" (click)="cambiarSeccion('monitoreo')">
-                <span>◉ Monitoreo</span>
-              </div>
-              <div class="nav-item" [class.activo]="seccionActual === 'coincidencias' || seccionActual === 'revision_coincidencia'" (click)="cambiarSeccion('coincidencias')">
-                <span>⇄ Coincidencias</span>
-                <span *ngIf="resumenInicio?.metricas?.coincidencias > 0"
-                      style="background: var(--ambar-fondo); color: var(--ambar-alerta); font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 99px;">
-                  {{ resumenInicio.metricas.coincidencias }}
-                </span>
-              </div>
-              <div class="nav-item" [class.activo]="seccionActual === 'certificados'" (click)="cambiarSeccion('certificados')">
-                <span>◇ Certificados</span>
-              </div>
-              <div class="nav-item" [class.activo]="seccionActual === 'reportes'" (click)="cambiarSeccion('reportes')">
-                <span>▤ Reportes</span>
-              </div>
-              <div class="nav-item" [class.activo]="seccionActual === 'suscripciones'" (click)="cambiarSeccion('suscripciones')">
-                <span>▣ Pagos y suscripciones</span>
-              </div>
-              <div class="nav-item" [class.activo]="seccionActual === 'configuracion'" (click)="cambiarSeccion('configuracion')">
-                <span>⚙ Configuración</span>
-              </div>
-              <div class="nav-item" (click)="salirAlLogin()">
-                <span>↪ Cerrar sesión</span>
-              </div>
-            </nav>
-          </ng-container>
+          <nav>
+            <div style="font-size: 10px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase; letter-spacing: 0.7px; padding: 4px 14px 6px;">
+              Tu portafolio
+            </div>
+            <div class="nav-item" [class.activo]="vistaActual === 'inicio'" (click)="navegar('inicio')">
+              <span>Inicio</span>
+            </div>
+            <div class="nav-item" [class.activo]="vistaActual === 'subir_obra' || vistaActual === 'procesando' || vistaActual === 'subida_exito'" (click)="navegar('subir_obra')">
+              <span>Subir obra</span>
+            </div>
+            <div class="nav-item" [class.activo]="vistaActual === 'mis_obras' || vistaActual === 'detalle_obra'" (click)="navegar('mis_obras')">
+              <span>Mis obras</span>
+            </div>
+            <div class="nav-item" [class.activo]="vistaActual === 'certificados'" (click)="navegar('certificados')">
+              <span>Certificados</span>
+            </div>
+            <div class="nav-item" [class.activo]="vistaActual === 'monitoreo'" (click)="navegar('monitoreo')">
+              <span>Monitoreo</span>
+            </div>
+            <div class="nav-item" [class.activo]="vistaActual === 'coincidencias' || vistaActual === 'comparar'" (click)="navegar('coincidencias')">
+              <span>Coincidencias</span>
+              <span *ngIf="resumenInicio?.metricas?.coincidencias > 0"
+                    style="background: var(--morado-primario); color: #fff; font-size: 11px; padding: 1px 7px; border-radius: 99px; font-weight: 700;">
+                {{ resumenInicio.metricas.coincidencias }}
+              </span>
+            </div>
+            <div class="nav-item" [class.activo]="vistaActual === 'explorar_reclamar'" (click)="navegar('explorar_reclamar')">
+              <span>Explorar y reclamar</span>
+            </div>
+            <div class="nav-item" [class.activo]="vistaActual === 'reportes'" (click)="navegar('reportes')">
+              <span>Reportes PDF</span>
+            </div>
 
-          <!-- MENÚ EXCLUSIVO PARA ROL MODERADOR (US-09 y US-10 - Sin subir obras) -->
-          <ng-container *ngIf="perfil?.rol === 'moderador'">
-            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); letter-spacing: 0.8px; margin: 12px 10px 8px;">
-              PANEL DE MODERACIÓN
-            </p>
-            <nav>
-              <div class="nav-item" [class.activo]="seccionActual === 'moderacion' || seccionActual === 'moderacion_detalle'" (click)="cambiarSeccion('moderacion')">
-                <span>🛡 Casos y Sospechosas</span>
-              </div>
-              <div class="nav-item" (click)="salirAlLogin()">
-                <span>↪ Cerrar sesión</span>
-              </div>
-            </nav>
-          </ng-container>
+            <div style="font-size: 10px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase; letter-spacing: 0.7px; padding: 14px 14px 6px;">
+              Cuenta y soporte
+            </div>
+            <div class="nav-item" [class.activo]="vistaActual === 'suscripciones'" (click)="navegar('suscripciones')">
+              <span>Suscripción y pagos</span>
+            </div>
+            <div class="nav-item" [class.activo]="vistaActual === 'ayuda'" (click)="navegar('ayuda')">
+              <span>Centro de ayuda</span>
+            </div>
+            <div class="nav-item" [class.activo]="vistaActual === 'configuracion'" (click)="navegar('configuracion')">
+              <span>Configuración</span>
+            </div>
 
-          <!-- MENÚ EXCLUSIVO PARA ROL DUEÑO DE LA APLICACIÓN (US-06 y US-12 - Sin subir obras) -->
-          <ng-container *ngIf="perfil?.rol === 'dueno'">
-            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); letter-spacing: 0.8px; margin: 12px 10px 8px;">
-              GESTIÓN Y MÉTRICAS
-            </p>
-            <nav>
-              <div class="nav-item" [class.activo]="seccionActual === 'admin_planes' && modoAdminPlan === 'listado'"
-                   (click)="abrirGestionPlanesAdmin()">
-                <span>▣ Listado de planes (US-06)</span>
-              </div>
-              <div class="nav-item" [class.activo]="seccionActual === 'admin_planes' && modoAdminPlan === 'formulario'"
-                   (click)="iniciarCrearPlan()">
-                <span>✦ Crear nuevo plan</span>
-              </div>
-              <div class="nav-item" (click)="salirAlLogin()">
-                <span>↪ Cerrar sesión</span>
-              </div>
-            </nav>
-          </ng-container>
-        </div>
+            <div *ngIf="perfil?.rol === 'moderador' || perfil?.rol === 'dueno'"
+                 style="font-size: 10px; font-weight: 700; color: var(--morado-primario); text-transform: uppercase; letter-spacing: 0.7px; padding: 14px 14px 6px;">
+              Equipo AegisArt
+            </div>
+            <div *ngIf="perfil?.rol === 'moderador' || perfil?.rol === 'dueno'"
+                 class="nav-item" [class.activo]="vistaActual === 'moderacion'" (click)="navegar('moderacion')">
+              <span>Moderación</span>
+            </div>
+            <div *ngIf="perfil?.rol === 'dueno'"
+                 class="nav-item" [class.activo]="vistaActual === 'admin_planes'" (click)="navegar('admin_planes')">
+              <span>Panel ejecutivo</span>
+            </div>
+          </nav>
 
-        <!-- Caja inferior de cuota SOLO para el Artista -->
-        <div *ngIf="perfil?.rol === 'artista'" class="caja-cuota-sidebar">
-          <p style="font-size: 12px; font-weight: 700; color: var(--morado-primario);">✦ Más libertad para crear</p>
-          <p style="font-size: 12px; color: var(--texto-secundario); margin-top: 4px;">
-            {{ perfil?.obras_protegidas_actuales || 0 }} de {{ perfil?.limite_obras_plan || 50 }} obras protegidas
-          </p>
-          <div class="barra-progreso-fondo">
-            <div class="barra-progreso-relleno"
-                 [style.width.%]="((perfil?.obras_protegidas_actuales || 0) / (perfil?.limite_obras_plan || 50)) * 100"></div>
+          <div class="caja-cuota-sidebar">
+            <div style="font-size: 12px; font-weight: 700; color: var(--texto-principal);">Espacio protegido</div>
+            <div class="barra-progreso-fondo">
+              <div class="barra-progreso-relleno" [style.width.%]="porcentajeCuota()"></div>
+            </div>
+            <div style="font-size: 11px; color: var(--texto-secundario);">
+              {{ perfil?.obras_protegidas_actuales || 0 }} / {{ perfil?.limite_obras_plan || 50 }} obras ({{ perfil?.nombre_plan || 'Creador' }})
+            </div>
           </div>
-          <a (click)="cambiarSeccion('suscripciones')" style="font-size: 12px; font-weight: 700; color: var(--texto-principal); cursor: pointer;">
-            Explorar AegisArt Pro →
-          </a>
         </div>
+
+        <button class="btn-secundario" style="margin-top: 16px; width: 100%; font-size: 13px;" (click)="cerrarSesion()">
+          Cerrar sesión
+        </button>
       </aside>
 
-      <!-- ================= ÁREA PRINCIPAL DERECHA ================= -->
+      <!-- ================= CONTENIDO PRINCIPAL ================= -->
       <div class="contenido-principal">
-        <!-- Barra Superior (Topbar) -->
         <header class="barra-superior">
-          <div style="font-size: 13px; color: var(--texto-secundario);">
-            Mi espacio &nbsp;/&nbsp; <strong style="color: var(--texto-principal);">{{ obtenerTituloBreadcrumb() }}</strong>
+          <div style="font-size: 13px; color: var(--texto-secundario); display: flex; align-items: center; gap: 10px; flex-wrap: wrap;">
+            <span>Tu espacio · <strong style="color: var(--texto-principal);">{{ nombreVistaLegible() }}</strong></span>
+            <span class="badge badge-monitoreo" style="font-size: 11px;">{{ etiquetaRolHeader() }}</span>
           </div>
 
-          <div style="display: flex; align-items: center; gap: 18px; position: relative;">
-            <span style="font-size: 12px; color: var(--texto-secundario); display: flex; align-items: center; gap: 6px;">
-              <span style="width: 8px; height: 8px; border-radius: 50%; background: var(--verde-exito); display: inline-block;"></span>
-              Todos los sistemas operativos
-            </span>
+          <div style="display: flex; align-items: center; gap: 12px; position: relative;">
+            <!-- Selector rápido Modo Claro / Oscuro -->
+            <button class="btn-secundario" style="padding: 8px 13px; font-size: 13px;"
+                    (click)="alternarTemaRapido()"
+                    [title]="'Cambiar a modo ' + (temaActual === 'oscuro' ? 'claro' : 'oscuro')">
+              {{ temaActual === 'oscuro' ? '☀ Claro' : '🌙 Oscuro' }}
+            </button>
 
-            <!-- Campana de Notificaciones desplegable (Figura 19 / US-05 y US-09) -->
-            <button (click)="mostrarPanelNotificaciones = !mostrarPanelNotificaciones"
-                    style="background: var(--lavanda-suave); border: none; width: 32px; height: 32px; border-radius: 50%; cursor: pointer; color: var(--morado-primario); font-weight: 700;">
+            <!-- Campana de Notificaciones -->
+            <button class="btn-secundario" style="padding: 8px 13px; font-size: 13px; position: relative;"
+                    (click)="panelNotifAbierto = !panelNotifAbierto">
               🔔
+              <span *ngIf="(resumenInicio?.notificaciones_no_leidas || 0) > 0"
+                    style="background: var(--rojo-error); color: #fff; border-radius: 99px; font-size: 10px; font-weight: 700; padding: 1px 6px;">
+                {{ resumenInicio.notificaciones_no_leidas }}
+              </span>
             </button>
 
-            <div class="avatar-nc"
-                 [style.cursor]="perfil?.rol === 'artista' ? 'pointer' : 'default'"
-                 (click)="perfil?.rol === 'artista' && cambiarSeccion('configuracion')">
-              {{ perfil?.iniciales || 'NC' }}
+            <div *ngIf="panelNotifAbierto"
+                 class="tarjeta-blanca"
+                 style="position: absolute; top: 48px; right: 0; width: 370px; z-index: 300; padding: 16px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                <strong style="font-size: 14px;">Notificaciones</strong>
+                <div style="display: flex; gap: 10px; align-items: center;">
+                  <a (click)="marcarTodasLeidas()" style="font-size: 11px; color: var(--morado-primario); cursor: pointer; font-weight: 600;">
+                    Marcar todas leídas
+                  </a>
+                  <a (click)="panelNotifAbierto = false" style="font-size: 12px; cursor: pointer; color: var(--texto-secundario);">✕</a>
+                </div>
+              </div>
+              <div *ngIf="!(resumenInicio?.notificaciones?.length)" style="padding: 16px 0; text-align: center; font-size: 12px; color: var(--texto-secundario);">
+                No tienes notificaciones recientes.
+              </div>
+              <div *ngFor="let n of (resumenInicio?.notificaciones || [])"
+                   (click)="abrirNotificacion(n)"
+                   [style.background]="n.leida ? 'var(--bg-card)' : 'var(--bg-soft)'"
+                   style="padding: 10px; border-radius: 10px; border: 1px solid var(--borde-gris); margin-bottom: 8px; cursor: pointer;">
+                <div style="display: flex; justify-content: space-between; gap: 8px; align-items: center;">
+                  <span style="font-size: 12px; font-weight: 700; color: var(--texto-principal);">{{ n.titulo }}</span>
+                  <span *ngIf="!n.leida" style="width: 7px; height: 7px; border-radius: 50%; background: var(--morado-primario); flex-shrink: 0;"></span>
+                </div>
+                <p style="font-size: 11px; color: var(--texto-secundario); margin-top: 3px; line-height: 1.4;">{{ n.mensaje }}</p>
+                <span style="font-size: 10px; color: var(--texto-secundario);">{{ n.fecha }}</span>
+              </div>
             </div>
 
-            <button class="btn-secundario" style="padding: 6px 12px; font-size: 12px;" (click)="salirAlLogin()">
-              ↪ Cerrar sesión
+            <button class="btn-primario" style="padding: 9px 18px;" (click)="navegar('subir_obra')">
+              + Proteger obra
             </button>
-
-            <!-- Popup de Notificaciones -->
-            <div *ngIf="mostrarPanelNotificaciones" class="tarjeta-blanca"
-                 style="position: absolute; top: 48px; right: 0; width: 340px; z-index: 50; box-shadow: 0 14px 34px rgba(0,0,0,0.12); padding: 18px;">
-              <h4 style="font-size: 14px; font-weight: 700; margin-bottom: 10px;">Notificaciones</h4>
-
-              <ng-container *ngIf="modoRolVista === 'moderador' || perfil?.rol === 'moderador'; else notifArtista">
-                <div style="background: var(--ambar-fondo); color: var(--ambar-alerta); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; margin-bottom: 8px;">
-                  ● {{ datosModeracion?.obras_sospechosas?.length || 0 }} obras sospechosas · {{ datosModeracion?.casos_en_revision?.length || 0 }} apelaciones
-                </div>
-                <div *ngFor="let nm of datosModeracion?.notificaciones_moderador" style="border-top: 1px solid var(--borde-gris); padding-top: 8px; margin-top: 8px; font-size: 12px;">
-                  <strong>{{ nm.titulo }} <span *ngIf="nm.referencia_codigo">({{ nm.referencia_codigo }})</span></strong>
-                  <p style="color: var(--texto-secundario);">{{ nm.mensaje }}</p>
-                </div>
-                <button class="btn-secundario" style="width: 100%; margin-top: 10px; font-size: 12px;"
-                        (click)="mostrarPanelNotificaciones = false; cambiarSeccion('moderacion')">
-                  Ir a moderación →
-                </button>
-              </ng-container>
-
-              <ng-template #notifArtista>
-                <div style="background: var(--ambar-fondo); color: var(--ambar-alerta); padding: 6px 10px; border-radius: 8px; font-size: 12px; font-weight: 600; margin-bottom: 8px;">
-                  ● {{ resumenInicio?.metricas?.coincidencias || 0 }} coincidencias detectadas
-                </div>
-                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 12px;">
-                  Se detectaron imágenes similares a tus obras registradas.
-                </p>
-                <button class="btn-secundario" style="width: 100%; margin-bottom: 10px; font-size: 12px;"
-                        (click)="mostrarPanelNotificaciones = false; cambiarSeccion('coincidencias')">
-                  Revisar coincidencias →
-                </button>
-                <div *ngFor="let n of resumenInicio?.notificaciones" style="border-top: 1px solid var(--borde-gris); padding-top: 8px; margin-top: 8px; font-size: 12px;">
-                  <strong>{{ n.titulo }}</strong>
-                  <p style="color: var(--texto-secundario);">{{ n.mensaje }}</p>
-                </div>
-              </ng-template>
-            </div>
           </div>
         </header>
 
-        <!-- Cuerpo Dinámico según sección seleccionada -->
         <main class="cuerpo-vista">
 
-          <!-- =========================================================================
-               SECCIÓN 1: INICIO / DASHBOARD DEL ARTISTA (US-02, US-04 - Figura 38)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'inicio'">
-            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase; letter-spacing: 0.8px;">
-              TU ESPACIO CREATIVO
-            </p>
-            <h1 style="font-size: 32px; font-weight: 800; margin: 4px 0;">Hola, {{ resumenInicio?.nombre_saludo || 'Nayeli' }}.</h1>
-            <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 24px;">
-              Todo listo para que sigas creando con tranquilidad.
-            </p>
-
-            <!-- Banner Hero Superior -->
-            <div style="background: linear-gradient(90deg, #f4efff 0%, #faf8ff 100%); border: 1px solid var(--lavanda-borde); border-radius: 18px; padding: 28px 32px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-              <div>
-                <h2 style="font-size: 24px; font-weight: 800; margin-bottom: 8px;">Tu arte merece protección.</h2>
-                <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 18px;">
-                  Crea, registra y monitorea tus obras desde un solo espacio.
-                </p>
-                <button class="btn-primario" (click)="iniciarFlujoProteger()">Proteger nueva obra</button>
-              </div>
-              <div style="width: 240px; height: 125px; border-radius: 14px; background: linear-gradient(135deg, #ff7eb3 0%, #7b4dff 100%); display: flex; align-items: center; justify-content: center; color: #fff; font-size: 38px; position: relative;">
-                🎨✨
-                <span style="position: absolute; top: -10px; right: -10px; background: #ede6ff; color: var(--morado-primario); width: 36px; height: 36px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 18px; font-weight: 800;">✓</span>
-              </div>
+          <!-- ==================== 1. INICIO ==================== -->
+          <div *ngIf="vistaActual === 'inicio'">
+            <div style="margin-bottom: 24px;">
+              <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase; letter-spacing: 0.7px;">
+                PANEL CREATIVO
+              </p>
+              <h1 style="font-size: 32px; font-weight: 800;">
+                ¡Hola, {{ resumenInicio?.nombre_saludo || 'artista' }}!
+              </h1>
+              <p style="font-size: 14px; color: var(--texto-secundario);">
+                Todo en orden para seguir creando con tranquilidad y respaldo verificable.
+              </p>
             </div>
 
-            <!-- 4 Tarjetas de Contadores Reales -->
-            <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px; margin-bottom: 24px;">
-              <div class="tarjeta-blanca" style="padding: 18px 20px;">
-                <p style="font-size: 13px; font-weight: 600; color: var(--texto-secundario); margin-bottom: 10px;">Obras protegidas</p>
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <span style="font-size: 30px; font-weight: 800; color: #4a25aa;">{{ resumenInicio?.metricas?.obras_protegidas || 0 }}</span>
-                  <span class="badge badge-protegida">Protegida</span>
-                </div>
-              </div>
-
-              <div class="tarjeta-blanca" style="padding: 18px 20px; cursor: pointer;" (click)="cambiarSeccion('coincidencias')">
-                <p style="font-size: 13px; font-weight: 600; color: var(--texto-secundario); margin-bottom: 10px;">Coincidencias</p>
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <span style="font-size: 30px; font-weight: 800; color: #8c5800;">{{ resumenInicio?.metricas?.coincidencias || 0 }}</span>
-                  <span class="badge badge-alerta">Revisar</span>
-                </div>
-              </div>
-
-              <div class="tarjeta-blanca" style="padding: 18px 20px; cursor: pointer;" (click)="cambiarSeccion('monitoreo')">
-                <p style="font-size: 13px; font-weight: 600; color: var(--texto-secundario); margin-bottom: 10px;">Monitoreando</p>
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <span style="font-size: 30px; font-weight: 800; color: #3d2c7a;">{{ resumenInicio?.metricas?.monitoreando || 0 }}</span>
-                  <span class="badge badge-monitoreo">Activo</span>
-                </div>
-              </div>
-
-              <div class="tarjeta-blanca" style="padding: 18px 20px; cursor: pointer;" (click)="cambiarSeccion('certificados')">
-                <p style="font-size: 13px; font-weight: 600; color: var(--texto-secundario); margin-bottom: 10px;">Certificados</p>
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                  <span style="font-size: 30px; font-weight: 800; color: #4a25aa;">{{ resumenInicio?.metricas?.certificados || 0 }}</span>
-                  <span class="badge badge-protegida">Protegida</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- Bloques inferiores: Gráfico de barras + Actividad reciente -->
-            <div style="display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 20px;">
+            <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-bottom: 24px;">
               <div class="tarjeta-blanca">
-                <h3 style="font-size: 16px; font-weight: 700;">Tu arte, bajo vigilancia</h3>
-                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 12px;">
-                  Coincidencias y registros en internet · Últimas 4 semanas
-                </p>
-                <p style="font-size: 32px; font-weight: 800; color: var(--morado-primario); margin-bottom: 16px;">
-                  {{ (resumenInicio?.metricas?.obras_protegidas || 0) + (resumenInicio?.metricas?.coincidencias || 0) }}
-                </p>
-                <div style="display: flex; align-items: flex-end; gap: 18px; height: 120px; padding-top: 10px;">
-                  <div *ngFor="let val of resumenInicio?.vigilancia_semanas; let last = last"
-                       [style.height.%]="(val + 2) * 10"
-                       [style.background]="last ? 'var(--morado-primario)' : '#dcd2f8'"
-                       style="flex: 1; border-radius: 8px 8px 0 0; min-height: 24px; max-height: 110px;"></div>
+                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 8px;">Obras protegidas</p>
+                <div style="font-size: 32px; font-weight: 800; color: var(--morado-primario);">
+                  {{ resumenInicio?.metricas?.obras_protegidas ?? 0 }}
+                </div>
+                <p style="font-size: 11px; color: var(--texto-secundario); margin-top: 4px;">Portafolio activo</p>
+              </div>
+              <div class="tarjeta-blanca">
+                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 8px;">Coincidencias</p>
+                <div style="font-size: 32px; font-weight: 800; color: var(--ambar-alerta);">
+                  {{ resumenInicio?.metricas?.coincidencias ?? 0 }}
+                </div>
+                <p style="font-size: 11px; color: var(--texto-secundario); margin-top: 4px;">Detectadas para revisar</p>
+              </div>
+              <div class="tarjeta-blanca">
+                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 8px;">Monitoreando</p>
+                <div style="font-size: 32px; font-weight: 800; color: var(--azul-info);">
+                  {{ resumenInicio?.metricas?.monitoreando ?? 0 }}
+                </div>
+                <p style="font-size: 11px; color: var(--texto-secundario); margin-top: 4px;">Con vigilancia activa</p>
+              </div>
+              <div class="tarjeta-blanca">
+                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 8px;">Certificados Blockchain</p>
+                <div style="font-size: 32px; font-weight: 800; color: var(--verde-exito);">
+                  {{ resumenInicio?.metricas?.certificados ?? 0 }}
+                </div>
+                <p style="font-size: 11px; color: var(--texto-secundario); margin-top: 4px;">Respaldo criptográfico</p>
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1.35fr 0.9fr; gap: 20px;">
+              <div style="display: flex; flex-direction: column; gap: 20px;">
+                <div class="tarjeta-blanca">
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                    <div>
+                      <h2 style="font-size: 16px; font-weight: 700;">Vigilancia y actividad del catálogo</h2>
+                      <p style="font-size: 12px; color: var(--texto-secundario);">Evolución de alertas, blindajes y certificaciones registradas</p>
+                    </div>
+                  </div>
+
+                  <div style="height: 155px; display: flex; align-items: flex-end; justify-content: space-between; gap: 14px; padding: 14px 16px 8px; border-bottom: 1px solid var(--borde-gris); background: var(--bg-soft); border-radius: 12px;">
+                    <div *ngFor="let valor of (resumenInicio?.vigilancia_semanas || [1, 2, 2, 4, 5, 7]); let i = index"
+                         style="flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end;">
+                      <span style="font-size: 11px; font-weight: 700; color: var(--morado-primario);">{{ valor }}</span>
+                      <div [style.height.px]="MathMax(18, MathMin(110, valor * 16))"
+                           style="width: 100%; max-width: 44px; background: linear-gradient(180deg, var(--morado-primario), #b89eff); border-radius: 8px 8px 4px 4px;">
+                      </div>
+                      <span style="font-size: 11px; color: var(--texto-secundario);">S{{ i + 1 }}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="tarjeta-blanca" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;">
+                  <div (click)="navegar('subir_obra')" style="padding: 14px; background: var(--bg-soft); border: 1px solid var(--lavanda-borde); border-radius: 12px; cursor: pointer;">
+                    <div style="font-weight: 700; font-size: 13px; margin-bottom: 4px;">Subir obra</div>
+                    <div style="font-size: 11px; color: var(--texto-secundario);">Blinda contra IA y certifica tu archivo</div>
+                  </div>
+                  <div (click)="navegar('monitoreo')" style="padding: 14px; background: var(--bg-soft); border: 1px solid var(--lavanda-borde); border-radius: 12px; cursor: pointer;">
+                    <div style="font-weight: 700; font-size: 13px; margin-bottom: 4px;">Analizar enlace o imagen</div>
+                    <div style="font-size: 11px; color: var(--texto-secundario);">Detecta una o varias copias al instante</div>
+                  </div>
+                  <div (click)="navegar('explorar_reclamar')" style="padding: 14px; background: var(--bg-soft); border: 1px solid var(--lavanda-borde); border-radius: 12px; cursor: pointer;">
+                    <div style="font-weight: 700; font-size: 13px; margin-bottom: 4px;">Explorar catálogo</div>
+                    <div style="font-size: 11px; color: var(--texto-secundario);">Verifica y reclama obras subidas sin permiso</div>
+                  </div>
                 </div>
               </div>
 
               <div class="tarjeta-blanca">
-                <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 18px;">Actividad reciente</h3>
-                <div *ngFor="let act of resumenInicio?.actividad_reciente"
-                     style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
-                  <span class="badge"
-                        [ngClass]="{
-                          'badge-alerta': act.tipo === 'alerta',
-                          'badge-protegida': act.tipo === 'exito',
-                          'badge-monitoreo': act.tipo === 'info'
-                        }">
-                    {{ act.etiqueta }}
-                  </span>
-                  <span style="font-size: 12px; color: var(--texto-secundario);">{{ act.tiempo }}</span>
+                <h2 style="font-size: 16px; font-weight: 700; margin-bottom: 14px;">Actividad reciente</h2>
+                <div *ngFor="let act of (resumenInicio?.actividad_reciente || [])"
+                     style="padding: 11px 12px; background: var(--bg-soft); border: 1px solid var(--borde-gris); border-radius: 10px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 10px;">
+                  <span style="font-size: 12px; font-weight: 600;">{{ act.etiqueta }}</span>
+                  <span style="font-size: 11px; color: var(--texto-secundario); white-space: nowrap;">{{ act.tiempo }}</span>
+                </div>
+                <div style="display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap;">
+                  <button class="btn-secundario" style="flex: 1; font-size: 12px;" (click)="navegar('coincidencias')">
+                    Ver coincidencias →
+                  </button>
+                  <button class="btn-secundario" style="flex: 1; font-size: 12px;" (click)="navegar('ayuda')">
+                    ¿Dudas? Ir a Ayuda
+                  </button>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- =========================================================================
-               SECCIÓN 2: MIS OBRAS (US-04 - Figuras 20, 39, Páginas 32-35 de Figma)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'mis_obras'">
-            <div style="display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 22px;">
-              <div>
-                <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">GALERÍA</p>
-                <h1 style="font-size: 30px; font-weight: 800;">Mis obras <span style="font-size: 16px; font-weight: 600; color: var(--texto-secundario);">{{ listaObras.length }} obras</span></h1>
-                <p style="font-size: 14px; color: var(--texto-secundario);">Tus creaciones registradas y protegidas.</p>
-              </div>
-              <button class="btn-primario" (click)="iniciarFlujoProteger()">+ Proteger obra</button>
-            </div>
-
-            <!-- Barra de búsqueda y pestañas de filtro -->
-            <div style="display: flex; justify-content: space-between; align-items: center; gap: 16px; margin-bottom: 24px; flex-wrap: wrap;">
-              <input type="text" class="input-aegis" style="max-width: 340px;"
-                     placeholder="🔍 Buscar por título..." [(ngModel)]="busquedaObras" (input)="cargarObras()">
-
-              <div style="display: flex; gap: 8px;">
-                <button *ngFor="let f of ['Todas', 'Protegidas', 'Monitoreando', 'Coincidencia encontrada']"
-                        (click)="filtroEstadoObras = f; cargarObras()"
-                        [class]="filtroEstadoObras === f ? 'btn-primario' : 'btn-secundario'"
-                        style="padding: 8px 14px; font-size: 13px;">
-                  {{ f }}
-                </button>
-              </div>
-            </div>
-
-            <!-- Estado vacío cuando el artista aún no tiene obras registradas (Criterio 2 de US-04) -->
-            <div *ngIf="listaObras.length === 0" class="tarjeta-blanca" style="text-align: center; padding: 56px 24px;">
-              <h3 style="font-size: 20px; font-weight: 700; margin-bottom: 8px;">No hay obras subidas</h3>
-              <p style="font-size: 14px; color: var(--texto-secundario); max-width: 440px; margin: 0 auto 20px;">
-                Sube tu primera obra para registrar tu autoría y empezar a proteger tus creaciones.
+          <!-- ==================== 2. SUBIR OBRA ==================== -->
+          <div *ngIf="vistaActual === 'subir_obra'">
+            <div style="margin-bottom: 20px;">
+              <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">PROTEGER OBRA</p>
+              <h1 style="font-size: 28px; font-weight: 800;">Sube y blinda tu obra digital</h1>
+              <p style="font-size: 14px; color: var(--texto-secundario);">
+                Aplica protección imperceptible contra entrenamiento de IA, marca invisible DCT/DWT y respaldo Blockchain.
               </p>
-              <button class="btn-primario" (click)="iniciarFlujoProteger()">+ Proteger mi primera obra</button>
-            </div>
-
-            <!-- Grilla de Obras Registradas -->
-            <div *ngIf="listaObras.length > 0" style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 20px;">
-              <div *ngFor="let obra of listaObras" class="tarjeta-blanca"
-                   style="display: grid; grid-template-columns: 170px 1fr; gap: 20px; align-items: center; padding: 18px;">
-                <img [src]="obra.url_imagen" alt="{{ obra.titulo }}"
-                     style="width: 170px; height: 155px; object-fit: cover; border-radius: 12px; border: 1px solid var(--borde-gris);">
-                <div>
-                  <h3 style="font-size: 18px; font-weight: 700; margin-bottom: 4px;">{{ obra.titulo }}</h3>
-                  <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 10px;">
-                    Registrada el {{ obra.fecha_registro }} · {{ obra.codigo_obra }}
-                  </p>
-                  <div style="margin-bottom: 12px; display: flex; gap: 6px; flex-wrap: wrap;">
-                    <span class="badge"
-                          [ngClass]="{
-                            'badge-protegida': obra.estado === 'Protegida',
-                            'badge-alerta': obra.estado === 'Coincidencia encontrada' || obra.estado === 'En revisión' || obra.estado === 'Rechazada',
-                            'badge-monitoreo': obra.estado === 'Monitoreando'
-                          }">
-                      {{ obra.estado }}
-                    </span>
-                    <span *ngIf="obra.es_sospechosa" class="badge badge-alerta">
-                      Revisión ML (US-09)
-                    </span>
-                    <span *ngIf="obra.obra_inspirada_titulo" class="badge badge-monitoreo">
-                      Inspirada en: {{ obra.obra_inspirada_titulo }}
-                    </span>
-                  </div>
-                  <button class="btn-secundario" style="font-size: 13px; padding: 8px 16px;" (click)="abrirDetalleObra(obra.id)">
-                    Ver detalle →
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- =========================================================================
-               SECCIÓN 3: PROTEGER NUEVA OBRA (US-02, US-03, US-08, US-09 - Figura 40)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'proteger'">
-            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">REGISTRO</p>
-            <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">Proteger nueva obra</h1>
-            <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 24px;">
-              Sube tu creación y elige el nivel de protección.
-            </p>
-
-            <!-- Banner de alerta si el formato es inválido (Ej: .psd - Página 60 de Figma) -->
-            <div *ngIf="errorCargaObra" style="background: var(--ambar-fondo); border: 1px solid #f2cb9b; padding: 14px 18px; border-radius: 12px; margin-bottom: 20px;">
-              <p style="font-size: 14px; font-weight: 700; color: #7a4608;">● Aún no es posible continuar</p>
-              <p style="font-size: 13px; color: #7a4608;">{{ errorCargaObra }}</p>
-            </div>
-
-            <div style="display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 32px;">
-              <!-- Columna 1: Sube tu creación -->
-              <div class="tarjeta-blanca">
-                <h3 style="font-size: 16px; font-weight: 700;">1. Sube tu creación</h3>
-                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 16px;">Tu próxima obra empieza aquí.</p>
-
-                <!-- Estado A: Zona para seleccionar/arrastrar archivo -->
-                <div *ngIf="!archivoSeleccionado && !archivoInvalidoNombre"
-                     [class.input-error]="intentoEnvioSinArchivo"
-                     (dragover)="alArrastrarArchivo($event)"
-                     (dragleave)="arrastrandoArchivo = false"
-                     (drop)="alSoltarArchivo($event)"
-                     [style.background]="arrastrandoArchivo ? '#f3eeff' : '#fcfbfe'"
-                     [style.border-color]="arrastrandoArchivo ? 'var(--morado-primario)' : 'var(--lavanda-borde)'"
-                     style="border: 2px dashed var(--lavanda-borde); border-radius: 14px; padding: 34px 20px; text-align: center; margin-bottom: 12px; transition: all 0.15s ease;">
-                  <div style="font-size: 32px; color: var(--morado-primario); margin-bottom: 8px;">⬆</div>
-                  <p style="font-size: 14px; font-weight: 700; margin-bottom: 4px;">Arrastra una imagen o selecciona un archivo</p>
-                  <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 14px;">
-                    PNG, JPG o WEBP · Tamaño máximo: 20 MB · Tu imagen no se publicará
-                  </p>
-                  <input type="file" #fileInput style="display: none;" (change)="alSeleccionarArchivo($event)" accept=".png,.jpg,.jpeg,.webp,.psd">
-                  <button class="btn-secundario" (click)="fileInput.click()">Seleccionar archivo</button>
-                </div>
-                <p *ngIf="intentoEnvioSinArchivo && !archivoSeleccionado" class="texto-error" style="margin-bottom: 12px;">
-                  Sube una imagen de tu obra para continuar.
-                </p>
-
-                <!-- Estado B: Error de formato incompatible (ej. .psd) -->
-                <div *ngIf="archivoInvalidoNombre"
-                     style="border: 2px dashed #e6a87c; background: #fff9f5; border-radius: 14px; padding: 24px; text-align: center; margin-bottom: 16px;">
-                  <p style="font-size: 15px; font-weight: 700; margin-bottom: 4px;">No se ha podido cargar la obra</p>
-                  <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 12px;">
-                    El formato del archivo no es compatible. Selecciona una imagen JPG, PNG o WEBP.
-                  </p>
-                  <div style="background: #fff; border: 1px solid var(--borde-gris); border-radius: 10px; padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                    <span style="font-size: 13px; font-weight: 600;">📄 {{ archivoInvalidoNombre }} · <span style="color: var(--ambar-alerta);">Carga fallida</span></span>
-                    <button (click)="limpiarArchivo()" style="border:none; background:transparent; cursor:pointer; font-size:16px;">✕</button>
-                  </div>
-                  <input type="file" #retryInput style="display: none;" (change)="alSeleccionarArchivo($event)">
-                  <button class="btn-secundario" (click)="retryInput.click()">Seleccionar otro archivo</button>
-                </div>
-
-                <!-- Estado C: Archivo válido cargado con vista previa (Páginas 19 y 63 de Figma) -->
-                <div *ngIf="archivoSeleccionado"
-                     style="background: #f8f6fe; border: 1px solid var(--lavanda-borde); border-radius: 14px; padding: 14px; display: flex; align-items: center; gap: 16px; margin-bottom: 16px;">
-                  <img [src]="vistaPreviaUrl" style="width: 78px; height: 78px; object-fit: cover; border-radius: 10px;">
-                  <div style="flex: 1;">
-                    <span class="badge badge-protegida" style="margin-bottom: 4px;">✓ Archivo subido correctamente</span>
-                    <p style="font-size: 14px; font-weight: 700;">{{ archivoSeleccionado.name }}</p>
-                    <p style="font-size: 12px; color: var(--texto-secundario);">
-                      {{ tamanoArchivoMb }} MB / 20 MB máx. · Archivo admitido
-                    </p>
-                  </div>
-                  <button class="btn-secundario" style="font-size: 12px; padding: 6px 12px;" (click)="limpiarArchivo()">
-                    Cambiar imagen
-                  </button>
-                </div>
-
-                <!-- Campos: Nombre de la obra y Descripción -->
-                <div class="grupo-campo">
-                  <label>Nombre de la obra *</label>
-                  <input type="text" class="input-aegis"
-                         [class.input-error]="intentoEnvioSinTitulo && !formObra.titulo.trim()"
-                         [(ngModel)]="formObra.titulo"
-                         placeholder="Ej. Sueños violetas" maxlength="120">
-                  <div style="display: flex; justify-content: space-between;">
-                    <span *ngIf="intentoEnvioSinTitulo && !formObra.titulo.trim()" class="texto-error">
-                      El título de la obra es obligatorio.
-                    </span>
-                    <span class="texto-ayuda" style="margin-left: auto;">{{ formObra.titulo.length }}/120 caracteres</span>
-                  </div>
-                </div>
-
-                <div class="grupo-campo">
-                  <label>Descripción (opcional)</label>
-                  <textarea class="textarea-aegis" rows="2" [(ngModel)]="formObra.descripcion"
-                            placeholder="Añade contexto de la obra"></textarea>
-                </div>
-
-                <!-- US-08: Marcar que mi obra ha sido inspirada de otra ya subida antes -->
-                <div style="margin-top: 12px; padding: 12px 14px; background: #f8f6fe; border: 1px solid var(--lavanda-borde); border-radius: 12px;">
-                  <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer;">
-                    <input type="checkbox" [(ngModel)]="formObra.es_inspirada">
-                    <span>¿Esta obra fue inspirada en otra ya registrada en AegisArt? (US-08)</span>
-                  </label>
-                  <div *ngIf="formObra.es_inspirada" style="margin-top: 10px;">
-                    <select class="select-aegis" [(ngModel)]="formObra.obra_inspirada_id">
-                      <option [ngValue]="null">-- Selecciona la obra de referencia --</option>
-                      <option *ngFor="let ref of catalogoInspiracion" [ngValue]="ref.id">
-                        {{ ref.codigo_obra }} · {{ ref.titulo }} ({{ ref.autor }})
-                      </option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Columna 2: Elige tu protección -->
-              <div class="tarjeta-blanca" style="display: flex; flex-direction: column; justify-content: space-between;">
-                <div>
-                  <h3 style="font-size: 16px; font-weight: 700;">2. Elige tu protección</h3>
-                  <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 18px;">
-                    Capas de seguridad, sin cambiar tu esencia.
-                  </p>
-
-                  <!-- Opción 1: Equilibrada -->
-                  <div (click)="formObra.nivel_proteccion = 'Equilibrada'"
-                       [style.border-color]="formObra.nivel_proteccion === 'Equilibrada' ? 'var(--morado-primario)' : 'var(--borde-gris)'"
-                       [style.background]="formObra.nivel_proteccion === 'Equilibrada' ? '#f8f5ff' : '#fff'"
-                       style="border: 2px solid; border-radius: 14px; padding: 16px; margin-bottom: 12px; cursor: pointer;">
-                    <span class="badge badge-protegida" style="margin-bottom: 6px;">Equilibrada — recomendada</span>
-                    <p style="font-size: 13px; color: var(--texto-secundario);">Protección IA (Glaze) + marca invisible (DCT/DWT)</p>
-                  </div>
-
-                  <!-- Opción 2: Máxima protección -->
-                  <div (click)="formObra.nivel_proteccion = 'Maxima'"
-                       [style.border-color]="formObra.nivel_proteccion === 'Maxima' ? 'var(--morado-primario)' : 'var(--borde-gris)'"
-                       [style.background]="formObra.nivel_proteccion === 'Maxima' ? '#f8f5ff' : '#fff'"
-                       style="border: 2px solid; border-radius: 14px; padding: 16px; margin-bottom: 12px; cursor: pointer;">
-                    <span class="badge badge-monitoreo" style="margin-bottom: 6px;">Máxima protección</span>
-                    <p style="font-size: 13px; color: var(--texto-secundario);">Capas reforzadas de perturbación y monitoreo prioritario</p>
-                  </div>
-
-                  <!-- Opción 3: Ligera -->
-                  <div (click)="formObra.nivel_proteccion = 'Ligera'"
-                       [style.border-color]="formObra.nivel_proteccion === 'Ligera' ? 'var(--morado-primario)' : 'var(--borde-gris)'"
-                       [style.background]="formObra.nivel_proteccion === 'Ligera' ? '#f8f5ff' : '#fff'"
-                       style="border: 2px solid; border-radius: 14px; padding: 16px; margin-bottom: 20px; cursor: pointer;">
-                    <span class="badge badge-alerta" style="margin-bottom: 6px;">Ligera</span>
-                    <p style="font-size: 13px; color: var(--texto-secundario);">Huella digital SHA-256 y autoría en Blockchain</p>
-                  </div>
-                </div>
-
-                <div>
-                  <button class="btn-primario" style="width: 100%; padding: 14px; font-size: 15px;" (click)="ejecutarProtegerYRegistrar()">
-                    Proteger y registrar →
-                  </button>
-                  <p style="font-size: 12px; color: var(--texto-secundario); text-align: center; margin-top: 10px;">
-                    Procesamiento real con OpenCV, DCT/DWT, SHA-256 y Smart Contract en Hardhat.
-                  </p>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- =========================================================================
-               SECCIÓN 3B: PROCESANDO PROTECCIÓN DE OBRA (US-03 - Figura 41 y Página 21)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'procesando'">
-            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">REGISTRO</p>
-            <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">Protegiendo tu obra...</h1>
-            <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 18px;">
-              {{ simularDemoraProceso ? 'Está tardando más de lo habitual, pero tu obra sigue procesándose.' : 'Ejecutando el proceso de registro, blindaje y certificación en blockchain.' }}
-            </p>
-
-            <!-- Alerta de caso límite 3 de US-03 (Demora simulada) -->
-            <div *ngIf="simularDemoraProceso" style="background: var(--ambar-fondo); border: 1px solid #f0c999; padding: 12px 16px; border-radius: 12px; margin-bottom: 20px;">
-              <p style="font-size: 13px; font-weight: 700; color: var(--ambar-alerta);">● Estamos tardando un poco más</p>
-              <p style="font-size: 12px; color: var(--ambar-alerta);">
-                Tu obra sigue procesándose. No necesitas volver a cargarla ni reiniciar el proceso.
-              </p>
-            </div>
-
-            <div class="tarjeta-blanca" style="display: grid; grid-template-columns: 360px 1fr; gap: 36px; align-items: center;">
-              <img [src]="vistaPreviaUrl || obraActualDetalle?.url_imagen"
-                   style="width: 100%; height: 320px; object-fit: cover; border-radius: 14px; border: 1px solid var(--borde-gris);">
-
-              <div>
-                <h3 style="font-size: 18px; font-weight: 700; margin-bottom: 16px;">Proceso de protección</h3>
-                <div style="display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">
-                  <div *ngFor="let p of pasosProteccion; let idx = index">
-                    <span class="badge" [ngClass]="idx < pasoActualAnimacion ? 'badge-protegida' : 'badge-monitoreo'">
-                      {{ p }}
-                    </span>
-                  </div>
-                </div>
-
-                <div class="barra-progreso-fondo" style="height: 10px; margin-bottom: 8px;">
-                  <div class="barra-progreso-relleno" [style.width.%]="(pasoActualAnimacion / 5) * 100"></div>
-                </div>
-                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 14px;">
-                  {{ pasoActualAnimacion }} de 5 pasos completados
-                </p>
-
-                <div *ngIf="resultadoProteccionIa"
-                     style="margin-bottom: 16px; padding: 10px 14px; border-radius: 10px; font-size: 13px;"
-                     [style.background]="resultadoProteccionIa.es_sospechosa ? 'var(--ambar-fondo)' : 'var(--verde-fondo)'"
-                     [style.color]="resultadoProteccionIa.es_sospechosa ? 'var(--ambar-alerta)' : 'var(--verde-exito)'">
-                  <strong>Evaluación ML (Gradient Boosting):</strong> {{ resultadoProteccionIa.evaluacion_resumen }}
-                  <span *ngIf="resultadoProteccionIa.motivo_sospecha"> · {{ resultadoProteccionIa.motivo_sospecha }}</span>
-                </div>
-
-                <div style="display: flex; gap: 12px;">
-                  <button class="btn-primario" [disabled]="!obraRecienCreadaId" (click)="abrirDetalleObra(obraRecienCreadaId!)">
-                    Ver resultado →
-                  </button>
-                  <button class="btn-secundario" style="font-size: 12px;" (click)="simularDemoraProceso = !simularDemoraProceso">
-                    {{ simularDemoraProceso ? 'Ocultar aviso de demora' : 'Simular demora (Caso extremo US-03)' }}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- =========================================================================
-               SECCIÓN 3C: DETALLE DE OBRA PROTEGIDA (Figura 42 - Ej. Mau Feliz)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'detalle_obra' && obraActualDetalle">
-            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">OBRA PROTEGIDA</p>
-            <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">{{ obraActualDetalle.titulo }}</h1>
-            <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 24px;">
-              Registro y detalles técnicos de autoría.
-            </p>
-
-            <div class="tarjeta-blanca" style="display: grid; grid-template-columns: 420px 1fr; gap: 36px; align-items: center;">
-              <img [src]="obraActualDetalle.url_imagen" alt="{{ obraActualDetalle.titulo }}"
-                   style="width: 100%; height: 340px; object-fit: cover; border-radius: 14px; border: 1px solid var(--borde-gris);">
-
-              <div>
-                <span class="badge badge-protegida" style="margin-bottom: 10px;">{{ obraActualDetalle.estado }}</span>
-                <h2 style="font-size: 26px; font-weight: 800; margin-bottom: 4px;">{{ obraActualDetalle.titulo }}</h2>
-                <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 20px;">
-                  Registrada el {{ obraActualDetalle.fecha_registro }}
-                </p>
-
-                <div style="border-top: 1px solid var(--borde-gris); padding-top: 14px; display: grid; grid-template-columns: 170px 1fr; row-gap: 12px; font-size: 14px; margin-bottom: 24px;">
-                  <span style="color: var(--texto-secundario);">Fecha de registro</span>
-                  <strong>{{ obraActualDetalle.fecha_registro }}</strong>
-
-                  <span style="color: var(--texto-secundario);">Protección contra IA</span>
-                  <strong>{{ obraActualDetalle.proteccion_contra_ia }}</strong>
-
-                  <span style="color: var(--texto-secundario);">Marca invisible</span>
-                  <strong>{{ obraActualDetalle.marca_invisible }} ({{ obraActualDetalle.firma_dct_dwt }})</strong>
-
-                  <span style="color: var(--texto-secundario);">Hash SHA-256</span>
-                  <strong style="font-family: monospace;">{{ obraActualDetalle.hash_corto }}</strong>
-
-                  <span style="color: var(--texto-secundario);">Evaluación IA (US-09)</span>
-                  <strong [style.color]="obraActualDetalle.es_sospechosa ? 'var(--ambar-alerta)' : 'var(--verde-exito)'">
-                    {{ obraActualDetalle.es_sospechosa ? (obraActualDetalle.motivo_sospecha || 'Enviada a moderación ML') : 'Aprobada por Gradient Boosting ML' }}
-                  </strong>
-
-                  <span *ngIf="obraActualDetalle.obra_inspirada_titulo" style="color: var(--texto-secundario);">Inspirada en (US-08)</span>
-                  <strong *ngIf="obraActualDetalle.obra_inspirada_titulo">{{ obraActualDetalle.obra_inspirada_titulo }}</strong>
-                </div>
-
-                <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-                  <button class="btn-primario" (click)="cambiarSeccion('certificados')">Ver certificado</button>
-                  <button class="btn-secundario" (click)="descargarObraProtegida()">⬇ Descargar obra protegida</button>
-                  <button class="btn-secundario" (click)="cambiarSeccion('monitoreo')">Iniciar monitoreo</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- =========================================================================
-               SECCIÓN 4: MONITOREO CON ESCANEO POR URL TEMPORAL (US-05 - Figura 43)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'monitoreo'">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
-              <div>
-                <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">VIGILANCIA</p>
-                <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">Tu arte no está solo</h1>
-                <p style="font-size: 14px; color: var(--texto-secundario);">
-                  Monitoreo activo en {{ estadoMonitoreo?.plataformas_monitoreadas || 0 }} plataformas · Búsqueda puntual por URL temporal.
-                </p>
-              </div>
-              <span class="badge badge-protegida">Activo</span>
-            </div>
-
-            <!-- Buscador interactivo por URL Temporal (Prototipo Funcional US-05) -->
-            <div class="tarjeta-blanca" style="margin-bottom: 22px; background: #faf8ff; border-color: var(--lavanda-borde);">
-              <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 6px;">
-                🔍 Escaneo de similitud mediante URL temporal (imageHash + CLIP + Marca DCT/DWT)
-              </h3>
-              <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 14px;">
-                Ingresa la URL de una imagen externa o de prueba para compararla en tiempo real contra tus obras registradas.
-              </p>
-
-              <div style="display: grid; grid-template-columns: 1fr 220px auto; gap: 12px; align-items: center;">
-                <input type="text" class="input-aegis" [(ngModel)]="urlTemporalInput"
-                       placeholder="https://ejemplo.com/imagen_sospechosa.png o URL local de prueba">
-                <select class="select-aegis" [(ngModel)]="obraIdParaEscanear">
-                  <option [ngValue]="null">Comparar con todas mis obras</option>
-                  <option *ngFor="let o of listaObras" [ngValue]="o.id">{{ o.titulo }}</option>
-                </select>
-                <button class="btn-primario" [disabled]="escaneandoUrl" (click)="ejecutarEscaneoUrl()">
-                  {{ escaneandoUrl ? 'Analizando...' : 'Analizar URL →' }}
-                </button>
-              </div>
-
-              <!-- Botones de URL de prueba con 1 clic para la exposición -->
-              <div style="margin-top: 10px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
-                <span style="font-size: 12px; color: var(--texto-secundario);">URLs rápidas de prueba:</span>
-                <button *ngIf="listaObras.length > 0" class="btn-secundario" style="font-size: 11px; padding: 4px 10px;"
-                        (click)="urlTemporalInput = listaObras[0].url_imagen">
-                  Probar con "{{ listaObras[0].titulo }}"
-                </button>
-                <button class="btn-secundario" style="font-size: 11px; padding: 4px 10px;"
-                        (click)="urlTemporalInput = 'http://localhost:8000/archivos/protegidas/ecos_de_otro_mundo.png'">
-                  Probar copia de "Ecos de otro mundo"
-                </button>
-                <button class="btn-secundario" style="font-size: 11px; padding: 4px 10px;"
-                        (click)="urlTemporalInput = 'http://localhost:8000/archivos/protegidas/Mau_feliz.jpg'">
-                  Probar copia de "Mau Feliz"
-                </button>
-              </div>
-
-              <div *ngIf="errorEscaneoUrl"
-                   style="margin-top: 12px; padding: 10px 14px; border-radius: 10px; background: var(--rojo-fondo); border: 1px solid var(--rojo-error); color: var(--rojo-error); font-size: 13px;">
-                {{ errorEscaneoUrl }}
-              </div>
-
-              <div *ngIf="resultadoEscaneoUrl" style="margin-top: 14px; padding: 12px 16px; border-radius: 10px; background: #fff; border: 1px solid var(--lavanda-borde); display: flex; justify-content: space-between; align-items: center;">
-                <div>
-                  <strong style="font-size: 14px; color: var(--morado-primario);">{{ resultadoEscaneoUrl.mensaje }}</strong>
-                  <p style="font-size: 12px; color: var(--texto-secundario);">
-                    pHash visual: {{ resultadoEscaneoUrl.similitud_visual_phash }}% · CLIP semántico: {{ resultadoEscaneoUrl.similitud_semantica_clip }}% · Marca DCT/DWT: {{ resultadoEscaneoUrl.marca_invisible_identificada ? 'Detectada' : 'No detectada' }}
-                  </p>
-                </div>
-                <button *ngIf="resultadoEscaneoUrl.coincidencia_id" class="btn-primario" style="font-size: 12px; padding: 8px 14px;"
-                        (click)="abrirRevisionCoincidencia(resultadoEscaneoUrl.coincidencia_id)">
-                  Revisar coincidencia →
-                </button>
-              </div>
-            </div>
-
-            <!-- Barras de Historial de Monitoreo como en Figma (Figura 43) -->
-            <div class="tarjeta-blanca">
-              <div style="display: flex; align-items: baseline; gap: 10px; margin-bottom: 18px;">
-                <span style="font-size: 32px; font-weight: 800; color: var(--morado-primario);">{{ estadoMonitoreo?.plataformas_monitoreadas || 0 }}</span>
-                <span style="font-size: 14px; color: var(--texto-secundario);">plataformas monitoreadas</span>
-              </div>
-
-              <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 16px;">Historial de monitoreo</h3>
-              <div *ngFor="let plat of estadoMonitoreo?.historial_plataformas"
-                   style="display: grid; grid-template-columns: 140px 1fr 140px; align-items: center; gap: 18px; margin-bottom: 14px;">
-                <span style="font-size: 13px; font-weight: 500;">{{ plat.nombre }}</span>
-                <div class="barra-progreso-fondo" style="margin: 0;">
-                  <div class="barra-progreso-relleno"
-                       [style.width.%]="plat.progreso"
-                       [style.background]="plat.alerta ? '#a6631b' : 'var(--morado-primario)'"></div>
-                </div>
-                <span style="font-size: 12px; text-align: right;"
-                      [style.color]="plat.alerta ? 'var(--ambar-alerta)' : 'var(--texto-secundario)'"
-                      [style.font-weight]="plat.alerta ? '700' : '400'">
-                  {{ plat.estado }}
-                </span>
-              </div>
-
-              <div style="text-align: right; margin-top: 22px;">
-                <button class="btn-primario" (click)="cambiarSeccion('coincidencias')">Ver coincidencias →</button>
-              </div>
-            </div>
-          </div>
-
-          <!-- =========================================================================
-               SECCIÓN 5: COINCIDENCIAS DETECTADAS (US-05 - Figura 44 y Página 34)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'coincidencias'">
-            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">ANÁLISIS</p>
-            <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">Coincidencias detectadas</h1>
-            <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 18px;">
-              Revisa los casos que podrían necesitar tu atención.
-            </p>
-
-            <div style="display: flex; gap: 10px; margin-bottom: 24px;">
-              <button *ngFor="let fc of ['Todas', 'Similitud > 90%', 'Últimas 24 horas']"
-                      (click)="filtroCoincidencias = fc; cargarCoincidencias()"
-                      [class]="filtroCoincidencias === fc ? 'btn-primario' : 'btn-secundario'"
-                      style="padding: 8px 16px; font-size: 13px;">
-                {{ fc }}
-              </button>
-            </div>
-
-            <!-- Estado sin coincidencias (Criterio 2 de US-05 - Página 34 de Figma) -->
-            <div *ngIf="listaCoincidencias.length === 0" class="tarjeta-blanca" style="text-align: center; padding: 48px 24px;">
-              <div style="font-size: 32px; margin-bottom: 8px;">🔍</div>
-              <h3 style="font-size: 18px; font-weight: 700; margin-bottom: 6px;">No se encontraron obras similares</h3>
-              <p style="font-size: 14px; color: var(--texto-secundario); max-width: 460px; margin: 0 auto;">
-                No hay coincidencias detectadas para este filtro. Seguimos monitoreando para ayudarte a proteger tu creación.
-              </p>
-            </div>
-
-            <!-- Tarjetas comparativas 98%, 94%, 82% (Figura 44) -->
-            <div *ngIf="listaCoincidencias.length > 0" style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px;">
-              <div *ngFor="let c of listaCoincidencias" class="tarjeta-blanca" style="padding: 18px;">
-                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px;">
-                  <div style="position: relative;">
-                    <img [src]="c.url_imagen_original" style="width: 100%; height: 145px; object-fit: cover; border-radius: 10px;">
-                    <span style="position: absolute; bottom: 8px; left: 8px; background: rgba(0,0,0,0.65); color: #fff; font-size: 11px; padding: 2px 8px; border-radius: 6px;">Original</span>
-                  </div>
-                  <div style="position: relative;">
-                    <img [src]="c.url_imagen_copia" style="width: 100%; height: 145px; object-fit: cover; border-radius: 10px; filter: contrast(1.08) sepia(0.18);">
-                    <span style="position: absolute; bottom: 8px; left: 8px; background: rgba(0,0,0,0.65); color: #fff; font-size: 11px; padding: 2px 8px; border-radius: 6px;">Coincidencia</span>
-                  </div>
-                </div>
-
-                <div style="margin-bottom: 10px;">
-                  <span style="font-size: 30px; font-weight: 800; color: #4a25aa;">{{ c.porcentaje_similitud }}%</span>
-                  <span style="font-size: 13px; color: var(--texto-secundario);"> similitud visual</span>
-                </div>
-
-                <div style="margin-bottom: 14px;">
-                  <span class="badge"
-                        [ngClass]="{
-                          'badge-alerta': c.estado_artista === 'Pendiente',
-                          'badge-protegida': c.estado_artista === 'Confirmado',
-                          'badge-inactivo': c.estado_artista === 'Descartado'
-                        }">
-                    {{ c.estado_artista }}
-                  </span>
-                </div>
-
-                <button class="btn-secundario" style="width: 100%;" (click)="abrirRevisionCoincidencia(c.id)">
-                  Revisar →
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- =========================================================================
-               SECCIÓN 5B: REVISIÓN DE COINCIDENCIA LADO A LADO (US-05 - Figura 45)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'revision_coincidencia' && coincidenciaActual">
-            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">ANÁLISIS DE SIMILITUD</p>
-            <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">Revisión de coincidencia</h1>
-            <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 22px;">
-              Compara el original con la coincidencia detectada en {{ coincidenciaActual.plataforma }} ({{ coincidenciaActual.url_detectada }}).
-            </p>
-
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 22px;">
-              <div class="tarjeta-blanca" style="padding: 18px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                  <strong style="font-size: 15px;">Obra original ({{ coincidenciaActual.titulo_obra }})</strong>
-                  <span class="badge badge-protegida">Protegida</span>
-                </div>
-                <img [src]="coincidenciaActual.url_imagen_original" style="width: 100%; height: 270px; object-fit: cover; border-radius: 12px;">
-              </div>
-
-              <div class="tarjeta-blanca" style="padding: 18px;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                  <strong style="font-size: 15px;">Coincidencia detectada</strong>
-                  <span class="badge badge-alerta">Alto</span>
-                </div>
-                <img [src]="coincidenciaActual.url_imagen_copia" style="width: 100%; height: 270px; object-fit: cover; border-radius: 12px; filter: contrast(1.08) sepia(0.18);">
-              </div>
-            </div>
-
-            <div class="tarjeta-blanca" style="margin-bottom: 20px;">
-              <div style="display: flex; align-items: center; gap: 36px; flex-wrap: wrap; margin-bottom: 20px;">
-                <div>
-                  <span style="font-size: 40px; font-weight: 800; color: #4a25aa;">{{ coincidenciaActual.porcentaje_similitud }}%</span>
-                  <span style="font-size: 14px; color: var(--texto-secundario);"> similitud visual</span>
-                </div>
-                <div>
-                  <h4 style="font-size: 15px; font-weight: 700; margin-bottom: 4px;">Diferencias visuales detectadas</h4>
-                  <p style="font-size: 13px; color: var(--texto-secundario);">{{ coincidenciaActual.diferencias_detectadas }}</p>
-                </div>
-              </div>
-
-              <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-                <button class="btn-primario" (click)="cambiarEstadoCaso(coincidenciaActual.id, 'Confirmado')">
-                  Confirmar plagio
-                </button>
-                <button class="btn-secundario" (click)="cambiarEstadoCaso(coincidenciaActual.id, 'Descartado')">
-                  Descartar coincidencia
-                </button>
-                <button class="btn-secundario" (click)="cambiarSeccion('reportes')">
-                  Generar evidencia
-                </button>
-                <button class="btn-primario" (click)="iniciarReclamoCaso(coincidenciaActual.id)">
-                  Iniciar reclamo →
-                </button>
-              </div>
-            </div>
-          </div>
-
-          <!-- =========================================================================
-               SECCIÓN 6: CERTIFICADO DIGITAL DE AUTORÍA (US-03 - Figura 46)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'certificados'">
-            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">AUTORÍA</p>
-            <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">Certificado digital</h1>
-            <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 24px;">
-              Respaldo criptográfico y registro inmutable en Blockchain local (Hardhat + Solidity).
-            </p>
-
-            <!-- Selector rápido para ver el certificado de cualquiera de las obras del artista -->
-            <div *ngIf="listaObras.length > 1" style="margin-bottom: 18px; display: flex; align-items: center; gap: 10px;">
-              <span style="font-size: 13px; font-weight: 600;">Obra certificada:</span>
-              <select class="select-aegis" style="max-width: 300px;"
-                      [ngModel]="obraActualDetalle?.id" (ngModelChange)="abrirCertificadoDeObra($event)">
-                <option *ngFor="let o of listaObras" [ngValue]="o.id">{{ o.titulo }} ({{ o.codigo_certificado }})</option>
-              </select>
-            </div>
-
-            <div class="tarjeta-blanca" style="max-width: 760px; margin: 0 auto; padding: 40px; text-align: center; box-shadow: 0 12px 35px rgba(74,37,170,0.06);">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-                <span style="font-size: 20px; font-weight: 800;">Aegis<span style="color: var(--morado-primario);">Art</span></span>
-                <span style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); letter-spacing: 1px;">CERTIFICADO DIGITAL BLOCKCHAIN</span>
-              </div>
-
-              <div style="width: 56px; height: 56px; border-radius: 16px; background: var(--lavanda-suave); color: var(--morado-primario); display: flex; align-items: center; justify-content: center; font-size: 26px; font-weight: 800; margin: 0 auto 18px;">
-                ✓
-              </div>
-
-              <h2 style="font-size: 22px; font-weight: 700; margin-bottom: 6px;">Certificado de autoría</h2>
-              <h3 style="font-size: 32px; font-weight: 800; color: var(--morado-primario); margin-bottom: 8px;">
-                {{ obraActualDetalle?.titulo || 'Ecos de otro mundo' }}
-              </h3>
-              <p style="font-size: 12px; color: var(--texto-secundario);">creada por</p>
-              <p style="font-size: 16px; font-weight: 700; margin-bottom: 28px;">
-                {{ obraActualDetalle?.autor || perfil?.nombre_apellido || 'Nayeli Castillo' }}
-              </p>
-
-              <div style="border-top: 1px solid var(--borde-gris); padding-top: 22px; display: grid; grid-template-columns: 1fr 1fr; gap: 20px; text-align: left; max-width: 520px; margin: 0 auto 20px;">
-                <div>
-                  <p style="font-size: 10px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">FECHA DE REGISTRO</p>
-                  <p style="font-size: 14px; font-weight: 700;">{{ obraActualDetalle?.fecha_registro || '18 junio 2026' }}</p>
-                </div>
-                <div>
-                  <p style="font-size: 10px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">ID DEL CERTIFICADO</p>
-                  <p style="font-size: 14px; font-weight: 700;">{{ obraActualDetalle?.certificado?.codigo_certificado || 'AEG-2026-0024' }}</p>
-                </div>
-              </div>
-
-              <p style="font-size: 12px; font-family: monospace; color: var(--texto-secundario); background: #f8f6fe; padding: 10px; border-radius: 8px;">
-                SHA-256: {{ (obraActualDetalle?.hash_sha256 || '0x8f72a9c4e6b031d5...a371') | slice:0:28 }}...
-                &nbsp;·&nbsp;
-                Tx: {{ (obraActualDetalle?.certificado?.hash_transaccion || '0x3ac9...e720') | slice:0:18 }}...
-              </p>
-            </div>
-
-            <div style="max-width: 760px; margin: 16px auto 0; text-align: right;">
-              <button class="btn-secundario" (click)="cambiarSeccion('reportes')">Ver reporte →</button>
-            </div>
-          </div>
-
-          <!-- =========================================================================
-               SECCIÓN 7: REPORTE DE EVIDENCIA Y DESCARGA PDF (US-11 - Figura 47)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'reportes'">
-            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">EVIDENCIA</p>
-            <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">
-              Reporte de evidencia · {{ coincidenciaActual?.codigo_caso || 'AEG-2026-003' }}
-            </h1>
-            <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 18px;">
-              Resumen técnico y cronología del caso para reclamos legales o Take-Down (DMCA).
-            </p>
-
-            <div *ngIf="listaCoincidencias.length > 0" style="margin-bottom: 18px; display: flex; align-items: center; gap: 10px;">
-              <span style="font-size: 13px; font-weight: 600;">Coincidencia seleccionada:</span>
-              <select class="select-aegis" style="max-width: 380px;"
-                      [ngModel]="coincidenciaActual?.id" (ngModelChange)="seleccionarCoincidenciaParaReporte($event)">
-                <option *ngFor="let c of listaCoincidencias" [ngValue]="c.id">
-                  {{ c.codigo_caso }} · {{ c.titulo_obra }} ({{ c.porcentaje_similitud }}%)
-                </option>
-              </select>
-            </div>
-
-            <div class="tarjeta-blanca" style="display: grid; grid-template-columns: 1fr 1fr; gap: 36px; padding: 32px;">
-              <!-- Columna izquierda: La historia de tu obra (Timeline) -->
-              <div>
-                <h3 style="font-size: 17px; font-weight: 700; margin-bottom: 20px;">La historia de tu obra</h3>
-                <div style="border-left: 2px solid var(--lavanda-borde); margin-left: 8px; padding-left: 20px; display: flex; flex-direction: column; gap: 22px;">
-                  <div style="position: relative;">
-                    <span style="position: absolute; left: -26px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--morado-primario);"></span>
-                    <p style="font-size: 11px; color: var(--texto-secundario);">{{ coincidenciaActual?.fecha_registro_obra || '18 jun' }}</p>
-                    <p style="font-size: 14px; font-weight: 700;">Registro de autoría</p>
-                  </div>
-                  <div style="position: relative;">
-                    <span style="position: absolute; left: -26px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--morado-primario);"></span>
-                    <p style="font-size: 11px; color: var(--texto-secundario);">{{ coincidenciaActual?.fecha_deteccion || '19 jun' }}</p>
-                    <p style="font-size: 14px; font-weight: 700;">Coincidencia detectada ({{ coincidenciaActual?.plataforma || 'Instagram' }})</p>
-                  </div>
-                  <div style="position: relative;">
-                    <span style="position: absolute; left: -26px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--morado-primario);"></span>
-                    <p style="font-size: 11px; color: var(--texto-secundario);">{{ coincidenciaActual?.fecha_deteccion || '19 jun' }}</p>
-                    <p style="font-size: 14px; font-weight: 700;">Similitud {{ coincidenciaActual?.porcentaje_similitud || 98.2 }}%</p>
-                  </div>
-                  <div style="position: relative;">
-                    <span style="position: absolute; left: -26px; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--morado-primario);"></span>
-                    <p style="font-size: 11px; color: var(--texto-secundario);">Hoy</p>
-                    <p style="font-size: 14px; font-weight: 700;">Evidencia generada</p>
-                  </div>
-                </div>
-              </div>
-
-              <!-- Columna derecha: Evidencia técnica y descarga de PDF (US-11) -->
-              <div>
-                <h3 style="font-size: 17px; font-weight: 700; margin-bottom: 16px;">Evidencia técnica</h3>
-                <span class="badge badge-protegida" style="margin-bottom: 18px;">
-                  {{ coincidenciaActual?.marca_invisible_identificada !== false ? 'Marca invisible identificada' : 'Análisis perceptual completado' }}
-                </span>
-
-                <div style="display: flex; flex-direction: column; gap: 12px; font-size: 14px; margin-bottom: 24px;">
-                  <p><strong>Original:</strong> <span style="font-family: monospace;">{{ coincidenciaActual?.hash_original_corto || '0x8f72...31d5' }}</span></p>
-                  <p><strong>Copia:</strong> <span style="font-family: monospace;">{{ coincidenciaActual?.hash_copia_corto || '0x7e45...12c4' }}</span></p>
-                  <p><strong>Transacción:</strong> <span style="font-family: monospace;">{{ (coincidenciaActual?.transaccion_blockchain || '0x3ac9...e720') | slice:0:22 }}...</span></p>
-                </div>
-
-                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 20px;">
-                  Reporte auditable respaldado por hash criptográfico SHA-256, firma frecuencial DCT/DWT y bloque EVM.
-                </p>
-
-                <div style="display: flex; gap: 12px;">
-                  <button class="btn-primario" (click)="descargarReportePdf()">
-                    Generar reporte técnico (PDF)
-                  </button>
-                  <button class="btn-secundario" (click)="prepararTakeDown()">
-                    Preparar Take Down
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- =========================================================================
-               SECCIÓN 8: PAGOS Y SUSCRIPCIONES + ADMIN PLANES (US-06) + MÉTRICAS DUEÑO (US-12)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'suscripciones'">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px;">
-              <div>
-                <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">CUENTA</p>
-                <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">Pagos y suscripciones</h1>
-                <p style="font-size: 14px; color: var(--texto-secundario);">
-                  Administra tu plan, método de pago y comprobantes.
-                </p>
-              </div>
-              <button *ngIf="perfil?.rol === 'dueno'" class="btn-secundario" style="font-size: 12px;" (click)="cambiarSeccion('admin_planes')">
-                👑 Gestión de Planes y Métricas (Vista Dueño · US-06 / US-12) →
-              </button>
             </div>
 
             <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px;">
               <div class="tarjeta-blanca">
-                <h3 style="font-size: 17px; font-weight: 700; margin-bottom: 18px;">Plan actual</h3>
-                <div class="grupo-campo">
-                  <label>Tipo de plan</label>
-                  <input class="input-aegis" [value]="(perfil?.nombre_plan || 'Creador') + ' · ' + (perfil?.periodicidad_plan || 'Mensual')" readonly>
+                <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 14px;">1. Selecciona tu archivo</h3>
+                <div style="border: 2px dashed var(--lavanda-borde); border-radius: 14px; padding: 30px; text-align: center; background: var(--bg-soft); cursor: pointer;"
+                     (click)="inputArchivoObra.click()">
+                  <input #inputArchivoObra type="file" hidden accept=".png,.jpg,.jpeg,.webp" (change)="alSeleccionarArchivo($event)">
+                  <div style="font-size: 30px; margin-bottom: 8px;">🖼</div>
+                  <p style="font-size: 14px; font-weight: 600;">
+                    {{ archivoSeleccionado ? archivoSeleccionado.name : 'Haz clic para elegir tu ilustración' }}
+                  </p>
+                  <p style="font-size: 12px; color: var(--texto-secundario); margin-top: 4px;">
+                    PNG, JPG o WEBP · Máximo 20 MB
+                  </p>
                 </div>
-                <div class="grupo-campo">
-                  <label>Precio</label>
-                  <input class="input-aegis" [value]="'S/' + (perfil?.precio_plan || 39.90) + ' al mes'" readonly>
+
+                <div *ngIf="previewUrlObra" style="margin-top: 14px; text-align: center;">
+                  <img [src]="previewUrlObra" alt="Vista previa" style="max-height: 210px; border-radius: 12px; border: 1px solid var(--borde-gris);">
                 </div>
-                <div class="grupo-campo">
-                  <label>Próxima renovación</label>
-                  <input class="input-aegis" [value]="perfil?.proxima_renovacion || '18 nov 2026'" readonly>
+
+                <div *ngIf="errorSubida" style="margin-top: 12px; padding: 11px 14px; border-radius: 10px; background: var(--rojo-fondo); border: 1px solid var(--rojo-error); color: var(--rojo-error); font-size: 13px;">
+                  {{ errorSubida }}
                 </div>
-                <button class="btn-primario" style="width: 100%; margin-top: 8px;"
-                        (click)="perfil?.rol === 'dueno' ? abrirGestionPlanesAdmin() : mostrarInfoSuscripcionArtista()">
-                  Administrar suscripción
-                </button>
               </div>
 
               <div class="tarjeta-blanca">
-                <h3 style="font-size: 17px; font-weight: 700; margin-bottom: 18px;">Método de pago</h3>
-                <p style="font-size: 14px; font-weight: 600; margin-bottom: 6px;">
-                  {{ perfil?.metodo_pago_resumen || 'Visa terminada en 4821 · vence 10/27' }}
+                <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 14px;">2. Detalles y nivel de defensa</h3>
+                <div class="grupo-campo">
+                  <label>Título de la obra</label>
+                  <input type="text" class="input-aegis" [(ngModel)]="formObra.titulo" maxlength="120" placeholder="Ej: Ecos de otro mundo">
+                </div>
+                <div class="grupo-campo">
+                  <label>Descripción breve (opcional)</label>
+                  <textarea class="textarea-aegis" rows="2" [(ngModel)]="formObra.descripcion" placeholder="Técnica, concepto o historia de tu obra..."></textarea>
+                </div>
+
+                <div class="grupo-campo">
+                  <label>Nivel de protección</label>
+                  <div style="display: flex; flex-direction: column; gap: 8px;">
+                    <label *ngFor="let n of nivelesProteccion"
+                           style="display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border: 1px solid var(--borde-gris); border-radius: 10px; cursor: pointer;"
+                           [style.border-color]="formObra.nivel_proteccion === n.id ? 'var(--morado-primario)' : 'var(--borde-gris)'"
+                           [style.background]="formObra.nivel_proteccion === n.id ? 'var(--lavanda-suave)' : 'transparent'">
+                      <div>
+                        <strong style="font-size: 13px; color: var(--texto-principal);">{{ n.nombre }}</strong>
+                        <p style="font-size: 11px; color: var(--texto-secundario);">{{ n.desc }}</p>
+                      </div>
+                      <input type="radio" name="nivelProt" [value]="n.id" [(ngModel)]="formObra.nivel_proteccion">
+                    </label>
+                  </div>
+                </div>
+
+                <!-- Declaración de inspiración previa -->
+                <div style="padding: 12px 14px; background: var(--bg-soft); border: 1px solid var(--lavanda-borde); border-radius: 12px; margin-bottom: 16px;">
+                  <label style="display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: 13px; font-weight: 600;">
+                    <input type="checkbox" [(ngModel)]="formObra.es_inspirada">
+                    ¿Esta obra está inspirada en otra obra de AegisArt?
+                  </label>
+                  <div *ngIf="formObra.es_inspirada" style="margin-top: 10px;">
+                    <select class="select-aegis" [(ngModel)]="formObra.obra_inspirada_id">
+                      <option value="">Selecciona la obra original de referencia...</option>
+                      <option *ngFor="let item of catalogoInspiracion" [value]="item.id">
+                        {{ item.titulo }} — {{ item.autor }} ({{ item.codigo_obra }})
+                      </option>
+                    </select>
+                    <p *ngIf="!formObra.obra_inspirada_id" style="font-size: 11px; color: var(--texto-secundario); margin-top: 6px;">
+                      Si no seleccionas una referencia específica, tu creación se registrará como obra independiente.
+                    </p>
+                    <p *ngIf="formObra.obra_inspirada_id" style="font-size: 11px; color: var(--morado-primario); margin-top: 6px;">
+                      Se registrará el reconocimiento de inspiración y enviaremos un aviso cortés por correo al autor original.
+                    </p>
+                  </div>
+                </div>
+
+                <button class="btn-primario" style="width: 100%; padding: 13px;" [disabled]="!archivoSeleccionado" (click)="protegerYRegistrar()">
+                  Proteger y certificar obra →
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== 2B. PROCESANDO OBRA ==================== -->
+          <div *ngIf="vistaActual === 'procesando'" class="tarjeta-blanca" style="max-width: 560px; margin: 40px auto; text-align: center; padding: 36px;">
+            <div style="font-size: 42px; margin-bottom: 10px;">⏳</div>
+            <h2 style="font-size: 22px; font-weight: 800; margin-bottom: 6px;">Blindando y certificando tu obra</h2>
+            <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 20px;">
+              Estamos aplicando protección contra IA, marca invisible y generando tu prueba criptográfica en Blockchain.
+            </p>
+
+            <div *ngIf="demoraExtendida" style="background: var(--azul-fondo); color: var(--azul-info); border-radius: 10px; padding: 10px 14px; font-size: 12px; margin-bottom: 16px;">
+              El análisis perceptual y el registro en Blockchain están tomando unos segundos adicionales. No cierres esta ventana.
+            </div>
+
+            <div style="text-align: left; display: flex; flex-direction: column; gap: 10px; margin-bottom: 20px;">
+              <div *ngFor="let paso of pasosProceso; let i = index"
+                   style="display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 10px; background: var(--bg-soft); border: 1px solid var(--borde-gris);">
+                <span style="width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 700;"
+                      [style.background]="pasoActual > i ? 'var(--verde-exito)' : 'var(--lavanda-borde)'"
+                      [style.color]="pasoActual > i ? '#fff' : 'var(--morado-primario)'">
+                  {{ pasoActual > i ? '✓' : (i + 1) }}
+                </span>
+                <span style="font-size: 13px; font-weight: 600;">{{ paso }}</span>
+              </div>
+            </div>
+
+            <div *ngIf="errorSubida" style="background: var(--rojo-fondo); border: 1px solid var(--rojo-error); color: var(--rojo-error); padding: 12px; border-radius: 10px; font-size: 13px; margin-bottom: 14px;">
+              {{ errorSubida }}
+            </div>
+
+            <div *ngIf="errorSubida" style="display: flex; gap: 10px; justify-content: center;">
+              <button class="btn-primario" (click)="protegerYRegistrar()">Reintentar subida</button>
+              <button class="btn-secundario" (click)="vistaActual = 'subir_obra'">Editar datos</button>
+            </div>
+          </div>
+
+          <!-- ==================== 2C. ÉXITO SUBIDA ==================== -->
+          <div *ngIf="vistaActual === 'subida_exito' && resultadoSubida" class="tarjeta-blanca" style="max-width: 780px; margin: 10px auto;">
+            <span class="badge" [ngClass]="resultadoSubida.obra.es_sospechosa ? 'badge-alerta' : 'badge-protegida'" style="margin-bottom: 10px;">
+              {{ resultadoSubida.obra.es_sospechosa ? 'Registrada · En revisión preventiva' : 'Protegida y certificada en Blockchain' }}
+            </span>
+            <h1 style="font-size: 26px; font-weight: 800; margin-bottom: 6px;">{{ resultadoSubida.obra.titulo }}</h1>
+            <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 18px;">
+              Código {{ resultadoSubida.obra.codigo_obra }} · Certificado {{ resultadoSubida.obra.codigo_certificado }}
+            </p>
+
+            <div *ngIf="resultadoSubida.correo_inspiracion_enviado"
+                 style="background: var(--verde-fondo); color: var(--verde-exito); padding: 10px 14px; border-radius: 10px; font-size: 12px; margin-bottom: 14px;">
+              Se envió un aviso automático por correo al autor de "{{ resultadoSubida.obra.obra_inspirada_en }}" reconociendo tu inspiración.
+            </div>
+
+            <div *ngIf="resultadoSubida.obra.es_sospechosa"
+                 style="background: var(--ambar-fondo); color: var(--ambar-alerta); padding: 10px 14px; border-radius: 10px; font-size: 12px; margin-bottom: 14px;">
+              <strong>Aviso de moderación:</strong> {{ resultadoSubida.obra.motivo_sospecha }}
+            </div>
+
+            <div style="display: grid; grid-template-columns: 240px 1fr; gap: 20px; align-items: center;">
+              <img [src]="resultadoSubida.obra.url_imagen" alt="Obra blindada"
+                   style="width: 100%; border-radius: 12px; border: 1px solid var(--borde-gris);">
+              <div style="display: flex; flex-direction: column; gap: 8px; font-size: 13px;">
+                <div><strong>Protección IA:</strong> {{ resultadoSubida.obra.proteccion_ia }}</div>
+                <div><strong>Marca invisible DCT/DWT:</strong> {{ resultadoSubida.obra.marca_invisible }}</div>
+                <div><strong>Huella SHA-256:</strong> <code style="font-size: 11px;">{{ resultadoSubida.obra.hash_corto }}...</code></div>
+                <div><strong>Transacción Blockchain:</strong> <code style="font-size: 11px;">{{ resultadoSubida.obra.tx_blockchain }}</code></div>
+                <div *ngIf="resultadoSubida.obra.obra_inspirada_en">
+                  <strong>Inspirada en:</strong> {{ resultadoSubida.obra.obra_inspirada_en }}
+                </div>
+              </div>
+            </div>
+
+            <div style="display: flex; gap: 12px; margin-top: 22px;">
+              <button class="btn-primario" (click)="verDetalleObra(resultadoSubida.obra.id)">Ver detalle completo</button>
+              <button class="btn-secundario" (click)="navegar('mis_obras')">Ir a Mis obras</button>
+            </div>
+          </div>
+
+          <!-- ==================== 3. MIS OBRAS ==================== -->
+          <div *ngIf="vistaActual === 'mis_obras'">
+            <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 20px; flex-wrap: wrap; gap: 14px;">
+              <div>
+                <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">CATÁLOGO PERSONAL</p>
+                <h1 style="font-size: 28px; font-weight: 800;">Mis obras protegidas</h1>
+              </div>
+              <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <input type="text" class="input-aegis" style="width: 240px;" [(ngModel)]="buscarObraTxt" (ngModelChange)="cargarObras()" placeholder="Buscar por título o código...">
+                <select class="select-aegis" style="width: 210px;" [(ngModel)]="filtroEstadoObra" (ngModelChange)="cargarObras()">
+                  <option value="Todas">Todos los estados</option>
+                  <option value="Protegida">Protegida</option>
+                  <option value="Monitoreando">Monitoreando</option>
+                  <option value="Coincidencia encontrada">Coincidencia encontrada</option>
+                  <option value="En revisión">En revisión</option>
+                  <option value="Rechazada">Rechazada</option>
+                </select>
+              </div>
+            </div>
+
+            <div *ngIf="obrasLista.length === 0" class="tarjeta-blanca" style="text-align: center; padding: 42px;">
+              <p style="font-size: 16px; font-weight: 700; margin-bottom: 6px;">No hay obras que coincidan con tu filtro</p>
+              <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 16px;">
+                Prueba con otra búsqueda o registra una nueva ilustración para blindarla hoy.
+              </p>
+              <div style="display: flex; gap: 10px; justify-content: center;">
+                <button *ngIf="buscarObraTxt || filtroEstadoObra !== 'Todas'" class="btn-secundario" (click)="buscarObraTxt = ''; filtroEstadoObra = 'Todas'; cargarObras()">
+                  Limpiar filtros
+                </button>
+                <button class="btn-primario" (click)="navegar('subir_obra')">+ Proteger nueva obra</button>
+              </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px;">
+              <div *ngFor="let o of obrasLista" class="tarjeta-blanca" style="padding: 16px; display: flex; flex-direction: column; justify-content: space-between;">
+                <div>
+                  <img [src]="o.url_imagen" [alt]="o.titulo"
+                       style="width: 100%; height: 185px; object-fit: cover; border-radius: 12px; margin-bottom: 12px; border: 1px solid var(--borde-gris);">
+                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px;">
+                    <span class="badge" [ngClass]="claseBadgeEstadoObra(o.estado)">{{ o.estado }}</span>
+                    <span style="font-size: 11px; color: var(--texto-secundario);">{{ o.codigo_obra }}</span>
+                  </div>
+                  <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 4px;">{{ o.titulo }}</h3>
+                  <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 8px;">{{ o.fecha_registro }} · Cert. {{ o.codigo_certificado }}</p>
+                  <p *ngIf="o.obra_inspirada_titulo" style="font-size: 11px; color: var(--morado-primario); margin-bottom: 8px;">
+                    Inspirada en: {{ o.obra_inspirada_titulo }}
+                  </p>
+                </div>
+                <button class="btn-secundario" style="width: 100%; margin-top: 8px; padding: 9px; font-size: 13px;" (click)="verDetalleObra(o.id)">
+                  Ver detalle y certificado →
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== 3B. DETALLE DE OBRA ==================== -->
+          <div *ngIf="vistaActual === 'detalle_obra' && obraDetalle">
+            <a (click)="navegar('mis_obras')" style="font-size: 13px; color: var(--morado-primario); cursor: pointer; font-weight: 600;">
+              ← Volver a Mis obras
+            </a>
+
+            <div class="tarjeta-blanca" style="margin-top: 14px; display: grid; grid-template-columns: 320px 1fr; gap: 28px;">
+              <img [src]="obraDetalle.url_imagen" [alt]="obraDetalle.titulo"
+                   style="width: 100%; border-radius: 14px; border: 1px solid var(--borde-gris);">
+              <div>
+                <span class="badge" [ngClass]="claseBadgeEstadoObra(obraDetalle.estado)" style="margin-bottom: 10px;">
+                  {{ obraDetalle.estado }}
+                </span>
+                <h1 style="font-size: 26px; font-weight: 800; margin-bottom: 6px;">{{ obraDetalle.titulo }}</h1>
+                <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 16px;">
+                  {{ obraDetalle.descripcion || 'Sin descripción adicional.' }}
                 </p>
-                <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 20px;">
-                  Titular: {{ perfil?.nombre_apellido || 'Nayeli Castillo' }}
-                </p>
-                <div style="display: flex; flex-direction: column; gap: 10px; max-width: 260px;">
-                  <button class="btn-secundario">Actualizar método de pago</button>
-                  <button class="btn-primario">Ver historial de pagos</button>
-                  <button class="btn-secundario">Ver comprobantes</button>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 14px; background: var(--bg-soft); border-radius: 12px; margin-bottom: 16px; font-size: 12px;">
+                  <div><strong>Código:</strong> {{ obraDetalle.codigo_obra }}</div>
+                  <div><strong>Certificado:</strong> {{ obraDetalle.certificado?.codigo_certificado }}</div>
+                  <div><strong>Protección IA:</strong> {{ obraDetalle.proteccion_contra_ia }}</div>
+                  <div><strong>Marca DCT/DWT:</strong> {{ obraDetalle.marca_invisible }}</div>
+                  <div style="grid-column: span 2;"><strong>SHA-256:</strong> <code style="word-break: break-all;">{{ obraDetalle.hash_sha256 }}</code></div>
+                  <div style="grid-column: span 2;"><strong>Tx Blockchain:</strong> <code style="word-break: break-all;">{{ obraDetalle.certificado?.hash_transaccion }}</code></div>
+                  <div *ngIf="obraDetalle.obra_inspirada_titulo" style="grid-column: span 2;">
+                    <strong>Inspirada en:</strong> {{ obraDetalle.obra_inspirada_titulo }}
+                  </div>
+                </div>
+
+                <!-- Lista de 1, 2 o más coincidencias vinculadas a esta obra -->
+                <div *ngIf="obraDetalle.coincidencias_asociadas?.length > 0" style="margin-top: 12px;">
+                  <h3 style="font-size: 14px; font-weight: 700; margin-bottom: 8px;">
+                    Coincidencias asociadas a esta obra ({{ obraDetalle.coincidencias_asociadas.length }})
+                  </h3>
+                  <div *ngFor="let c of obraDetalle.coincidencias_asociadas"
+                       style="display: flex; justify-content: space-between; align-items: center; padding: 10px 12px; border: 1px solid var(--borde-gris); border-radius: 10px; margin-bottom: 8px; font-size: 12px;">
+                    <div>
+                      <strong>{{ c.codigo_caso }}</strong> · {{ c.plataforma }} · <span style="color: var(--morado-primario); font-weight: 700;">{{ c.porcentaje_similitud }}% similitud</span>
+                    </div>
+                    <button class="btn-secundario" style="padding: 6px 12px; font-size: 11px;" (click)="abrirComparacion(c.id)">
+                      Comparar →
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
           </div>
 
-          <!-- VISTA DUEÑO: GESTIÓN DE PLANES (US-06) + ESTADÍSTICAS GLOBALES (US-12) -->
-          <div *ngIf="seccionActual === 'admin_planes'">
-            <!-- Tarjetas de Métricas de Crecimiento para el Dueño (US-12) -->
-            <div *ngIf="metricasDueno" style="background: #f4efff; border: 1px solid var(--lavanda-borde); border-radius: 16px; padding: 20px 24px; margin-bottom: 24px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
-                <div>
-                  <span class="badge badge-protegida">US-12 · Alcance y Crecimiento de AegisArt</span>
-                  <h3 style="font-size: 18px; font-weight: 800; margin-top: 4px;">Estadísticas Globales del Dueño de la Aplicación</h3>
+          <!-- ==================== 4. CERTIFICADOS ==================== -->
+          <div *ngIf="vistaActual === 'certificados'">
+            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">AUTORÍA BLOCKCHAIN</p>
+            <h1 style="font-size: 28px; font-weight: 800; margin-bottom: 18px;">Certificados de autoría</h1>
+
+            <div class="tarjeta-blanca">
+              <div *ngFor="let o of obrasLista"
+                   style="display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--borde-gris);">
+                <div style="display: flex; align-items: center; gap: 14px;">
+                  <img [src]="o.url_imagen" [alt]="o.titulo" style="width: 58px; height: 58px; object-fit: cover; border-radius: 10px;">
+                  <div>
+                    <div style="font-weight: 700; font-size: 15px;">{{ o.titulo }}</div>
+                    <div style="font-size: 12px; color: var(--texto-secundario);">
+                      Certificado <strong>{{ o.codigo_certificado }}</strong> · {{ o.fecha_registro }}
+                    </div>
+                    <div style="font-size: 11px; color: var(--texto-secundario);">Huella: <code>{{ o.hash_corto }}...</code></div>
+                  </div>
                 </div>
+                <button class="btn-secundario" style="padding: 8px 14px; font-size: 12px;" (click)="verDetalleObra(o.id)">
+                  Ver respaldo Blockchain
+                </button>
               </div>
-              <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px;">
-                <div style="background: #fff; padding: 14px; border-radius: 12px;">
-                  <p style="font-size: 12px; color: var(--texto-secundario);">Artistas registrados</p>
-                  <p style="font-size: 26px; font-weight: 800; color: var(--morado-primario);">{{ metricasDueno.total_artistas_registrados }}</p>
+              <div *ngIf="obrasLista.length === 0" style="text-align: center; padding: 28px; color: var(--texto-secundario);">
+                Aún no tienes certificados registrados.
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== 5. MONITOREO ==================== -->
+          <div *ngIf="vistaActual === 'monitoreo'">
+            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">VIGILANCIA INTELIGENTE</p>
+            <h1 style="font-size: 28px; font-weight: 800; margin-bottom: 6px;">Monitoreo web y análisis de copias</h1>
+            <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 20px;">
+              Analiza enlaces públicos o sube capturas sospechosas para detectar una o múltiples coincidencias contra tu catálogo.
+            </p>
+
+            <div class="tarjeta-blanca" style="margin-bottom: 20px;">
+              <div style="display: flex; gap: 8px; margin-bottom: 16px;">
+                <button [class]="modoMonitoreo === 'url' ? 'btn-primario' : 'btn-secundario'" style="padding: 9px 16px; font-size: 13px;" (click)="modoMonitoreo = 'url'">
+                  🔗 Analizar por URL
+                </button>
+                <button [class]="modoMonitoreo === 'archivo' ? 'btn-primario' : 'btn-secundario'" style="padding: 9px 16px; font-size: 13px;" (click)="modoMonitoreo = 'archivo'">
+                  🖼 Subir imagen sospechosa
+                </button>
+              </div>
+
+              <!-- Análisis por URL -->
+              <div *ngIf="modoMonitoreo === 'url'" style="display: grid; grid-template-columns: 1.6fr 1fr auto; gap: 12px; align-items: end;">
+                <div class="grupo-campo" style="margin: 0;">
+                  <label>URL de imagen o publicación pública</label>
+                  <input type="text" class="input-aegis" [(ngModel)]="urlEscaneoTemporal" placeholder="https://plataforma.com/publicacion-o-imagen.png">
                 </div>
-                <div style="background: #fff; padding: 14px; border-radius: 12px;">
-                  <p style="font-size: 12px; color: var(--texto-secundario);">Obras registradas</p>
-                  <p style="font-size: 26px; font-weight: 800; color: var(--morado-primario);">{{ metricasDueno.total_obras_registradas }}</p>
+                <div class="grupo-campo" style="margin: 0;">
+                  <label>Comparar contra</label>
+                  <select class="select-aegis" [(ngModel)]="obraObjetivoEscaneo">
+                    <option value="">Todas mis obras</option>
+                    <option *ngFor="let o of obrasLista" [value]="o.id">{{ o.titulo }}</option>
+                  </select>
                 </div>
-                <div style="background: #fff; padding: 14px; border-radius: 12px;">
-                  <p style="font-size: 12px; color: var(--texto-secundario);">Certificados en Blockchain</p>
-                  <p style="font-size: 26px; font-weight: 800; color: var(--verde-exito);">{{ metricasDueno.total_certificados_blockchain }}</p>
+                <button class="btn-primario" [disabled]="escaneandoUrl" (click)="ejecutarEscaneoUrl()">
+                  {{ escaneandoUrl ? 'Analizando...' : 'Escanear ahora' }}
+                </button>
+              </div>
+
+              <!-- Análisis por Archivo -->
+              <div *ngIf="modoMonitoreo === 'archivo'" style="display: grid; grid-template-columns: 1.4fr 1fr 1fr auto; gap: 12px; align-items: end;">
+                <div class="grupo-campo" style="margin: 0;">
+                  <label>Imagen o captura sospechosa</label>
+                  <input type="file" class="input-aegis" accept=".png,.jpg,.jpeg,.webp" (change)="alSeleccionarArchivoSospechoso($event)">
                 </div>
-                <div style="background: #fff; padding: 14px; border-radius: 12px;">
-                  <p style="font-size: 12px; color: var(--texto-secundario);">Planes activos</p>
-                  <p style="font-size: 26px; font-weight: 800; color: #3d2c7a;">{{ metricasDueno.planes_activos }}</p>
+                <div class="grupo-campo" style="margin: 0;">
+                  <label>Origen</label>
+                  <select class="select-aegis" [(ngModel)]="plataformaArchivoSospechoso">
+                    <option value="Instagram">Instagram</option>
+                    <option value="X / Twitter">X / Twitter</option>
+                    <option value="Pinterest">Pinterest</option>
+                    <option value="Archivo local verificado">Archivo local</option>
+                  </select>
+                </div>
+                <div class="grupo-campo" style="margin: 0;">
+                  <label>Comparar contra</label>
+                  <select class="select-aegis" [(ngModel)]="obraObjetivoEscaneo">
+                    <option value="">Todas mis obras</option>
+                    <option *ngFor="let o of obrasLista" [value]="o.id">{{ o.titulo }}</option>
+                  </select>
+                </div>
+                <button class="btn-primario" [disabled]="escaneandoUrl || !archivoSospechosoMonitoreo" (click)="ejecutarEscaneoArchivo()">
+                  {{ escaneandoUrl ? 'Comparando...' : 'Comparar imagen' }}
+                </button>
+              </div>
+
+              <!-- Resultados inmediatos (incluyendo 2+ coincidencias detectadas) -->
+              <div *ngIf="resultadoEscaneo" style="margin-top: 18px; padding: 16px; border-radius: 12px; background: var(--bg-soft); border: 1px solid var(--lavanda-borde);">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                  <strong style="font-size: 14px;" [style.color]="resultadoEscaneo.coincidencia_detectada ? 'var(--ambar-alerta)' : 'var(--verde-exito)'">
+                    {{ resultadoEscaneo.mensaje }}
+                  </strong>
+                  <span *ngIf="resultadoEscaneo.total_coincidencias_detectadas > 0" class="badge badge-alerta">
+                    {{ resultadoEscaneo.total_coincidencias_detectadas }} coincidencia(s) hallada(s)
+                  </span>
+                </div>
+
+                <div *ngFor="let match of (resultadoEscaneo.coincidencias_detectadas || [])"
+                     style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px; background: var(--bg-card); border: 1px solid var(--borde-gris); border-radius: 10px; margin-top: 8px;">
+                  <div>
+                    <div style="font-size: 13px; font-weight: 700;">
+                      {{ match.titulo_obra }} <span style="font-weight: 500; color: var(--texto-secundario);">({{ match.codigo_caso }})</span>
+                    </div>
+                    <div style="font-size: 12px; color: var(--texto-secundario); margin-top: 2px;">
+                      Similitud total: <strong>{{ match.porcentaje_similitud }}%</strong> · pHash {{ match.similitud_visual_phash }}% · CLIP {{ match.similitud_semantica_clip }}%
+                    </div>
+                    <div style="font-size: 11px; color: var(--morado-primario); margin-top: 2px;">{{ match.diferencias_detectadas }}</div>
+                  </div>
+                  <button class="btn-secundario" style="padding: 8px 14px; font-size: 12px;" (click)="abrirComparacion(match.coincidencia_id)">
+                    Comparar lado a lado →
+                  </button>
                 </div>
               </div>
             </div>
 
-            <!-- SUB-MODO 1: LISTADO DE PLANES (Página 28 de Figma) -->
-            <div *ngIf="modoAdminPlan === 'listado'">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px;">
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+              <div class="tarjeta-blanca">
+                <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 14px;">Canales monitoreados</h3>
+                <div *ngFor="let p of (estadoMonitoreo?.plataformas || [])" style="margin-bottom: 12px;">
+                  <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px;">
+                    <strong>{{ p.nombre }}</strong>
+                    <span style="color: var(--texto-secundario);">{{ p.coincidencias }} coincidencia(s)</span>
+                  </div>
+                  <div class="barra-progreso-fondo" style="margin: 0;">
+                    <div class="barra-progreso-relleno" [style.width.%]="p.progreso"></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="tarjeta-blanca">
+                <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 14px;">Historial de escaneos recientes</h3>
+                <div *ngFor="let h of (estadoMonitoreo?.historial_escaneos || [])"
+                     style="padding: 10px 12px; border: 1px solid var(--borde-gris); border-radius: 10px; margin-bottom: 8px; font-size: 12px;">
+                  <div style="display: flex; justify-content: space-between;">
+                    <strong>{{ h.plataforma_detectada }}</strong>
+                    <span style="color: var(--texto-secundario);">{{ h.fecha }}</span>
+                  </div>
+                  <div style="color: var(--texto-secundario); margin-top: 2px; word-break: break-all;">{{ h.url_ingresada }}</div>
+                  <div style="margin-top: 4px; color: var(--morado-primario); font-weight: 600;">
+                    {{ h.estado_escaneo }} (máx. {{ h.mayor_similitud }}%)
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== 6. COINCIDENCIAS (2+ claras y organizadas) ==================== -->
+          <div *ngIf="vistaActual === 'coincidencias'">
+            <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 18px; flex-wrap: wrap; gap: 14px;">
+              <div>
+                <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">DETECCIONES</p>
+                <h1 style="font-size: 28px; font-weight: 800;">Coincidencias encontradas</h1>
+                <p style="font-size: 13px; color: var(--texto-secundario);">
+                  Visualiza y compara todas las detecciones externas o del catálogo interno asociadas a tus obras.
+                </p>
+              </div>
+              <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                <select class="select-aegis" style="width: 195px;" [(ngModel)]="filtroObraCoinc" (ngModelChange)="cargarCoincidencias()">
+                  <option value="">Todas mis obras</option>
+                  <option *ngFor="let o of obrasLista" [value]="o.id">{{ o.titulo }}</option>
+                </select>
+                <select class="select-aegis" style="width: 175px;" [(ngModel)]="filtroCoincidencia" (ngModelChange)="cargarCoincidencias()">
+                  <option value="Todas">Todas</option>
+                  <option value="Similitud > 90%">Similitud &gt;= 90%</option>
+                  <option value="Últimas 24 horas">Últimas 24 horas</option>
+                </select>
+                <select class="select-aegis" style="width: 175px;" [(ngModel)]="ordenCoincidencia" (ngModelChange)="cargarCoincidencias()">
+                  <option value="similitud_desc">Mayor similitud</option>
+                  <option value="similitud_asc">Menor similitud</option>
+                  <option value="recientes">Más recientes</option>
+                </select>
+              </div>
+            </div>
+
+            <div style="margin-bottom: 14px; font-size: 13px; color: var(--texto-secundario); display: flex; justify-content: space-between; align-items: center;">
+              <span>Mostrando <strong>{{ coincidenciasLista.length }}</strong> coincidencia(s) detectada(s)</span>
+              <button *ngIf="filtroObraCoinc || filtroCoincidencia !== 'Todas'" class="btn-secundario" style="padding: 6px 12px; font-size: 12px;"
+                      (click)="filtroObraCoinc = ''; filtroCoincidencia = 'Todas'; cargarCoincidencias()">
+                Restablecer filtros
+              </button>
+            </div>
+
+            <div *ngIf="coincidenciasLista.length === 0" class="tarjeta-blanca" style="text-align: center; padding: 38px;">
+              <p style="font-size: 15px; font-weight: 700; margin-bottom: 6px;">Sin coincidencias bajo este filtro</p>
+              <p style="font-size: 13px; color: var(--texto-secundario);">Ejecuta un nuevo escaneo en Monitoreo o cambia los criterios de búsqueda.</p>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 14px;">
+              <div *ngFor="let c of coincidenciasLista" class="tarjeta-blanca"
+                   style="padding: 18px; display: grid; grid-template-columns: 112px 1fr auto; gap: 18px; align-items: center;">
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 4px;">
+                  <img [src]="c.url_imagen_original" alt="Original" style="width: 54px; height: 74px; object-fit: cover; border-radius: 6px; border: 1px solid var(--borde-gris);">
+                  <img [src]="c.url_imagen_copia" alt="Copia" style="width: 54px; height: 74px; object-fit: cover; border-radius: 6px; border: 1px solid var(--borde-gris);">
+                </div>
                 <div>
-                  <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">GESTIÓN DE PLANES</p>
-                  <h1 style="font-size: 30px; font-weight: 800;">Listado de planes</h1>
-                  <p style="font-size: 14px; color: var(--texto-secundario);">
-                    Administra los precios, los límites de protección y la disponibilidad de tus planes.
+                  <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 5px;">
+                    <span class="badge" [ngClass]="c.porcentaje_similitud >= 90 ? 'badge-error' : 'badge-alerta'">
+                      {{ c.porcentaje_similitud }}% similitud
+                    </span>
+                    <span class="badge badge-monitoreo">{{ c.plataforma }}</span>
+                    <span class="badge" [ngClass]="c.estado_artista === 'Confirmado' ? 'badge-protegida' : (c.estado_artista === 'Descartado' ? 'badge-inactivo' : 'badge-alerta')">
+                      {{ c.estado_artista }}
+                    </span>
+                    <span style="font-size: 11px; color: var(--texto-secundario);">{{ c.codigo_caso }} · {{ c.fecha_deteccion }}</span>
+                  </div>
+                  <div style="font-size: 16px; font-weight: 700; margin-bottom: 3px;">
+                    Obra: {{ c.titulo_obra }} <span style="font-size: 12px; font-weight: 500; color: var(--texto-secundario);">({{ c.codigo_obra }})</span>
+                  </div>
+                  <div style="font-size: 12px; color: var(--texto-secundario);">
+                    pHash {{ c.similitud_visual_phash }}% · CLIP {{ c.similitud_semantica_clip }}% · {{ c.diferencias_detectadas }}
+                  </div>
+                </div>
+                <div style="display: flex; gap: 8px;">
+                  <button class="btn-primario" style="padding: 9px 14px; font-size: 12px;" (click)="abrirComparacion(c.id)">
+                    Comparar →
+                  </button>
+                  <a class="btn-secundario" style="padding: 9px 14px; font-size: 12px; text-decoration: none;"
+                     [href]="api.obtenerUrlDescargaPdf(c.id)" target="_blank">
+                    PDF
+                  </a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== 6B. COMPARAR LADO A LADO ==================== -->
+          <div *ngIf="vistaActual === 'comparar' && coincidenciaDetalle">
+            <a (click)="navegar('coincidencias')" style="font-size: 13px; color: var(--morado-primario); cursor: pointer; font-weight: 600;">
+              ← Volver a Coincidencias
+            </a>
+
+            <div class="tarjeta-blanca" style="margin-top: 14px;">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; flex-wrap: wrap; gap: 12px;">
+                <div>
+                  <span style="font-size: 11px; color: var(--texto-secundario); font-weight: 700;">CASO {{ coincidenciaDetalle.codigo_caso }} · {{ coincidenciaDetalle.plataforma }}</span>
+                  <h1 style="font-size: 24px; font-weight: 800;">Comparativa técnica: {{ coincidenciaDetalle.titulo_obra }}</h1>
+                </div>
+                <div style="font-size: 28px; font-weight: 800; color: var(--morado-primario);">
+                  {{ coincidenciaDetalle.porcentaje_similitud }}% similitud
+                </div>
+              </div>
+
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 20px;">
+                <div style="padding: 14px; background: var(--bg-soft); border-radius: 12px; border: 1px solid var(--borde-gris);">
+                  <div style="font-size: 12px; font-weight: 700; margin-bottom: 8px; color: var(--verde-exito);">Tu obra protegida ({{ coincidenciaDetalle.fecha_registro_obra }})</div>
+                  <img [src]="coincidenciaDetalle.url_imagen_original" alt="Original" style="width: 100%; max-height: 300px; object-fit: contain; border-radius: 10px;">
+                  <div style="font-size: 11px; color: var(--texto-secundario); margin-top: 8px;">
+                    Huella: <code>{{ coincidenciaDetalle.hash_original_corto }}</code> · Cert. {{ coincidenciaDetalle.codigo_certificado }}
+                  </div>
+                </div>
+                <div style="padding: 14px; background: var(--bg-soft); border-radius: 12px; border: 1px solid var(--borde-gris);">
+                  <div style="font-size: 12px; font-weight: 700; margin-bottom: 8px; color: var(--ambar-alerta);">Coincidencia detectada ({{ coincidenciaDetalle.fecha_deteccion }})</div>
+                  <img [src]="coincidenciaDetalle.url_imagen_copia" alt="Copia detectada" style="width: 100%; max-height: 300px; object-fit: contain; border-radius: 10px;">
+                  <div style="font-size: 11px; color: var(--texto-secundario); margin-top: 8px; word-break: break-all;">
+                    Origen: {{ coincidenciaDetalle.url_detectada }}
+                  </div>
+                </div>
+              </div>
+
+              <div style="padding: 14px; background: var(--bg-soft); border-radius: 12px; margin-bottom: 18px; font-size: 13px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;">
+                <div><strong>Similitud pHash:</strong> {{ coincidenciaDetalle.similitud_visual_phash }}%</div>
+                <div><strong>Similitud CLIP:</strong> {{ coincidenciaDetalle.similitud_semantica_clip }}%</div>
+                <div><strong>Marca DCT/DWT:</strong> {{ coincidenciaDetalle.marca_invisible_identificada ? 'Identificada en copia' : 'No detectada' }}</div>
+                <div style="grid-column: span 3;"><strong>Diferencias observadas:</strong> {{ coincidenciaDetalle.diferencias_detectadas }}</div>
+              </div>
+
+              <div style="display: flex; justify-content: space-between; flex-wrap: wrap; gap: 10px;">
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                  <button class="btn-primario" (click)="cambiarEstadoCoincidencia(coincidenciaDetalle.id, 'Confirmado')">Confirmar plagio</button>
+                  <button class="btn-secundario" (click)="cambiarEstadoCoincidencia(coincidenciaDetalle.id, 'Reclamo')">Enviar reclamo a moderación</button>
+                  <button class="btn-secundario" (click)="cambiarEstadoCoincidencia(coincidenciaDetalle.id, 'Descartado')">Descartar coincidencia</button>
+                </div>
+                <a class="btn-primario" style="text-decoration: none;" [href]="api.obtenerUrlDescargaPdf(coincidenciaDetalle.id)" target="_blank">
+                  Descargar reporte técnico PDF
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== 7. EXPLORAR Y RECLAMAR AUTORÍA ==================== -->
+          <div *ngIf="vistaActual === 'explorar_reclamar'">
+            <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 18px; flex-wrap: wrap; gap: 12px;">
+              <div>
+                <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">DEFENSA DEL AUTOR ORIGINAL</p>
+                <h1 style="font-size: 28px; font-weight: 800;">Explorar catálogo y reclamar autoría</h1>
+                <p style="font-size: 13px; color: var(--texto-secundario);">
+                  Si otro usuario publicó tu ilustración sin permiso antes que tú, búscala aquí o sube tu archivo para reportarla a moderación.
+                </p>
+              </div>
+              <div style="display: flex; gap: 8px;">
+                <button [class]="tabExplorar === 'catalogo' ? 'btn-primario' : 'btn-secundario'" style="padding: 9px 16px; font-size: 13px;"
+                        (click)="tabExplorar = 'catalogo'; cargarCatalogoExplorar()">
+                  Explorar obras
+                </button>
+                <button [class]="tabExplorar === 'mis_reportes' ? 'btn-primario' : 'btn-secundario'" style="padding: 9px 16px; font-size: 13px;"
+                        (click)="tabExplorar = 'mis_reportes'; cargarMisReportesPlagio()">
+                  Mis reclamos ({{ misReportesPlagio.length }})
+                </button>
+              </div>
+            </div>
+
+            <!-- SUBTAB CATÁLOGO AJENO -->
+            <div *ngIf="tabExplorar === 'catalogo'">
+              <div class="tarjeta-blanca" style="margin-bottom: 20px; display: grid; grid-template-columns: 1.1fr 1.2fr; gap: 18px; align-items: center;">
+                <div>
+                  <label style="font-size: 12px; font-weight: 700; display: block; margin-bottom: 6px;">Buscar por título o código de obra</label>
+                  <div style="display: flex; gap: 8px;">
+                    <input type="text" class="input-aegis" [(ngModel)]="buscarCatalogoTxt" (ngModelChange)="cargarCatalogoExplorar()" placeholder="Ej: Horizonte, OBRA-006...">
+                  </div>
+                </div>
+                <div>
+                  <label style="font-size: 12px; font-weight: 700; display: block; margin-bottom: 6px;">O sube tu ilustración original para detectar copias subidas por terceros</label>
+                  <div style="display: flex; gap: 8px; align-items: center;">
+                    <input type="file" class="input-aegis" accept=".png,.jpg,.jpeg,.webp" (change)="buscarSimilaresPorArchivo($event)">
+                    <button *ngIf="similaresCatalogo" class="btn-secundario" style="padding: 10px 12px; white-space: nowrap;" (click)="similaresCatalogo = null">Limpiar</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Coincidencias visuales en catálogo ajeno -->
+              <div *ngIf="similaresCatalogo" class="tarjeta-blanca" style="margin-bottom: 20px;">
+                <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 10px;">
+                  Resultados visuales en el catálogo ({{ similaresCatalogo.total_encontradas }})
+                </h3>
+                <div *ngIf="similaresCatalogo.total_encontradas === 0" style="font-size: 13px; color: var(--texto-secundario);">
+                  No se detectaron obras de otros usuarios con similitud visual &gt;= 60%.
+                </div>
+                <div *ngFor="let m of (similaresCatalogo.coincidencias || [])"
+                     style="display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px; border: 1px solid var(--borde-gris); border-radius: 12px; margin-bottom: 8px;">
+                  <div style="display: flex; gap: 12px; align-items: center;">
+                    <img [src]="m.url_imagen" [alt]="m.titulo" style="width: 68px; height: 68px; object-fit: cover; border-radius: 8px;">
+                    <div>
+                      <div style="font-weight: 700; font-size: 14px;">{{ m.titulo }} ({{ m.codigo_obra }})</div>
+                      <div style="font-size: 12px; color: var(--texto-secundario);">Publicado por {{ m.autor }} · {{ m.fecha_registro }}</div>
+                      <div style="font-size: 12px; color: var(--morado-primario); font-weight: 700;">
+                        {{ m.porcentaje_similitud }}% similitud (pHash {{ m.similitud_visual_phash }}% · CLIP {{ m.similitud_semantica_clip }}%)
+                      </div>
+                    </div>
+                  </div>
+                  <button class="btn-primario" style="padding: 8px 14px; font-size: 12px;"
+                          (click)="abrirModalReportePlagio({ id: m.obra_id, titulo: m.titulo, codigo_obra: m.codigo_obra, autor: m.autor, url_imagen: m.url_imagen })">
+                    Reportar autoría previa
+                  </button>
+                </div>
+              </div>
+
+              <div style="display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px;">
+                <div *ngFor="let o of catalogoExplorar" class="tarjeta-blanca" style="padding: 16px; display: flex; flex-direction: column; justify-content: space-between;">
+                  <div>
+                    <img [src]="o.url_imagen" [alt]="o.titulo" style="width: 100%; height: 170px; object-fit: cover; border-radius: 10px; margin-bottom: 10px;">
+                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
+                      <span style="font-size: 11px; color: var(--texto-secundario);">{{ o.codigo_obra }}</span>
+                      <span *ngIf="o.estado_mi_reporte" class="badge badge-alerta">Reclamo {{ o.estado_mi_reporte }}</span>
+                    </div>
+                    <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 3px;">{{ o.titulo }}</h3>
+                    <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 10px;">Autor registrado: {{ o.autor }} · {{ o.fecha_registro }}</p>
+                  </div>
+                  <button class="btn-secundario" style="width: 100%; font-size: 12px;"
+                          [disabled]="o.estado_mi_reporte === 'Pendiente'"
+                          (click)="abrirModalReportePlagio(o)">
+                    {{ o.estado_mi_reporte === 'Pendiente' ? 'Reclamo pendiente de revisión' : 'Reportar plagio / Reclamar autoría' }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <!-- SUBTAB MIS RECLAMOS ENVIADOS -->
+            <div *ngIf="tabExplorar === 'mis_reportes'" class="tarjeta-blanca">
+              <div *ngIf="misReportesPlagio.length === 0" style="text-align: center; padding: 30px; color: var(--texto-secundario);">
+                No has enviado reclamos formales de autoría hasta el momento.
+              </div>
+              <div *ngFor="let r of misReportesPlagio"
+                   style="display: grid; grid-template-columns: 90px 1fr; gap: 16px; padding: 14px 0; border-bottom: 1px solid var(--borde-gris);">
+                <img [src]="r.url_imagen_reportada" [alt]="r.titulo_obra" style="width: 90px; height: 90px; object-fit: cover; border-radius: 10px;">
+                <div>
+                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 4px;">
+                    <strong>{{ r.codigo_reporte }} · {{ r.titulo_obra }}</strong>
+                    <span class="badge" [ngClass]="r.estado === 'Aprobado' ? 'badge-protegida' : (r.estado === 'Rechazado' ? 'badge-error' : 'badge-alerta')">
+                      {{ r.estado }}
+                    </span>
+                  </div>
+                  <p style="font-size: 12px; color: var(--texto-secundario);">Motivo: {{ r.motivo }} · Publicado por {{ r.autor_reportado }}</p>
+                  <p style="font-size: 12px; margin-top: 4px;">{{ r.descripcion_evidencia }}</p>
+                  <p *ngIf="r.similitud_prueba_porcentaje" style="font-size: 11px; color: var(--morado-primario); margin-top: 4px;">
+                    Similitud calculada con tu archivo de respaldo: <strong>{{ r.similitud_prueba_porcentaje }}%</strong>
                   </p>
-                </div>
-                <button class="btn-primario" (click)="iniciarCrearPlan()">Crear plan</button>
-              </div>
-
-              <!-- Filtros del listado de planes -->
-              <div class="tarjeta-blanca" style="margin-bottom: 20px; padding: 16px; display: grid; grid-template-columns: 1.4fr 1fr 1fr 1fr; gap: 12px;">
-                <div>
-                  <label style="font-size: 12px; font-weight: 600;">Buscar plan</label>
-                  <input class="input-aegis" [(ngModel)]="filtroPlanes.buscar" (input)="cargarPlanes()" placeholder="Buscar por nombre o descripción">
-                </div>
-                <div>
-                  <label style="font-size: 12px; font-weight: 600;">Estado</label>
-                  <select class="select-aegis" [(ngModel)]="filtroPlanes.estado" (change)="cargarPlanes()">
-                    <option>Todos los estados</option>
-                    <option>Activo</option>
-                    <option>Inactivo</option>
-                  </select>
-                </div>
-                <div>
-                  <label style="font-size: 12px; font-weight: 600;">Periodicidad</label>
-                  <select class="select-aegis" [(ngModel)]="filtroPlanes.periodicidad" (change)="cargarPlanes()">
-                    <option>Todas las periodicidades</option>
-                    <option>Semanal</option>
-                    <option>Mensual</option>
-                  </select>
-                </div>
-                <div>
-                  <label style="font-size: 12px; font-weight: 600;">Moneda</label>
-                  <input class="input-aegis" value="PEN Sol peruano (S/)" readonly>
+                  <div *ngIf="r.clasificacion_caso || r.comentarios_moderador"
+                       style="margin-top: 8px; padding: 8px 12px; border-radius: 8px; background: var(--bg-soft); font-size: 12px;">
+                    <strong>Resolución ({{ r.clasificacion_caso }}):</strong> {{ r.comentarios_moderador }}
+                  </div>
                 </div>
               </div>
+            </div>
+          </div>
 
-              <!-- Tabla de planes (Junior, Inicial, Creador, Profesional) -->
-              <div class="tarjeta-blanca" style="padding: 0; overflow: hidden;">
-                <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
-                  <thead>
-                    <tr style="background: #f8f6fe; border-bottom: 1px solid var(--borde-gris); text-align: left;">
-                      <th style="padding: 14px 18px;">Plan ↑</th>
-                      <th style="padding: 14px;">Precio / período</th>
-                      <th style="padding: 14px;">Obras protegidas</th>
-                      <th style="padding: 14px;">Obras en monitoreo</th>
-                      <th style="padding: 14px;">Frecuencia</th>
-                      <th style="padding: 14px;">Estado</th>
-                      <th style="padding: 14px;">Acciones</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr *ngFor="let p of listaPlanes" style="border-bottom: 1px solid var(--borde-gris);">
-                      <td style="padding: 14px 18px;">
-                        <strong>{{ p.nombre }}</strong>
-                        <p style="font-size: 12px; color: var(--texto-secundario);">{{ p.descripcion }}</p>
-                      </td>
-                      <td style="padding: 14px;">
-                        <strong>{{ p.precio_formateado }}</strong>
-                        <p style="font-size: 11px; color: var(--texto-secundario);">{{ p.periodicidad }} · {{ p.moneda }}</p>
-                      </td>
-                      <td style="padding: 14px;">{{ p.obras_protegidas }}</td>
-                      <td style="padding: 14px;">{{ p.obras_monitoreo }}</td>
-                      <td style="padding: 14px;">{{ p.frecuencia_monitoreo }}</td>
-                      <td style="padding: 14px;">
-                        <span class="badge" [ngClass]="p.estado === 'Activo' ? 'badge-protegida' : 'badge-inactivo'">
-                          {{ p.estado }}
-                        </span>
-                      </td>
-                      <td style="padding: 14px;">
-                        <button class="btn-secundario" style="font-size: 12px; padding: 6px 14px;" (click)="iniciarEditarPlan(p)">
-                          Editar
-                        </button>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+          <!-- ==================== 8. REPORTES PDF ==================== -->
+          <div *ngIf="vistaActual === 'reportes'">
+            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">EVIDENCIA LEGAL</p>
+            <h1 style="font-size: 28px; font-weight: 800; margin-bottom: 18px;">Reportes de evidencia técnica (PDF)</h1>
+
+            <div class="tarjeta-blanca">
+              <div *ngIf="coincidenciasLista.length === 0" style="text-align: center; padding: 32px;">
+                <p style="font-size: 15px; font-weight: 700; margin-bottom: 6px;">Sin reportes pendientes de descarga</p>
+                <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 16px;">
+                  Cuando detectes coincidencias en Monitoreo podrás descargar aquí tu reporte PDF certificado con huella Blockchain.
+                </p>
+                <button class="btn-primario" (click)="navegar('monitoreo')">Ir a Monitoreo</button>
+              </div>
+
+              <div *ngFor="let c of coincidenciasLista"
+                   style="display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 14px 0; border-bottom: 1px solid var(--borde-gris);">
+                <div>
+                  <div style="font-weight: 700; font-size: 15px;">{{ c.codigo_caso }} · {{ c.titulo_obra }}</div>
+                  <div style="font-size: 12px; color: var(--texto-secundario);">
+                    {{ c.plataforma }} · Similitud {{ c.porcentaje_similitud }}% · {{ c.fecha_deteccion }}
+                  </div>
+                </div>
+                <a class="btn-primario" style="padding: 9px 16px; font-size: 12px; text-decoration: none;"
+                   [href]="api.obtenerUrlDescargaPdf(c.id)" target="_blank">
+                  Descargar PDF
+                </a>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== 9. SUSCRIPCIONES Y PAGOS ==================== -->
+          <div *ngIf="vistaActual === 'suscripciones'">
+            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">MEMBRESÍA Y FACTURACIÓN</p>
+            <h1 style="font-size: 28px; font-weight: 800; margin-bottom: 18px;">Suscripción y pagos</h1>
+
+            <div style="display: grid; grid-template-columns: 1.2fr 0.9fr; gap: 20px; margin-bottom: 20px;">
+              <div class="tarjeta-blanca">
+                <span class="badge badge-protegida" style="margin-bottom: 10px;">Plan activo</span>
+                <h2 style="font-size: 24px; font-weight: 800;">Plan {{ perfil?.nombre_plan || 'Creador' }}</h2>
+                <p style="font-size: 14px; color: var(--texto-secundario); margin: 4px 0 14px;">
+                  {{ perfil?.precio_plan > 0 ? ('S/' + (perfil?.precio_plan | number:'1.2-2') + ' / ' + (perfil?.periodicidad_plan || 'Mensual')) : 'Gratuito' }}
+                  · Hasta {{ perfil?.limite_obras_plan || 50 }} obras protegidas
+                </p>
+                <div style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 16px;">
+                  Próxima renovación: <strong>{{ perfil?.proxima_renovacion }}</strong>
+                </div>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                  <button class="btn-primario" (click)="abrirModalCambiarPlan()">Cambiar o administrar plan</button>
+                </div>
+              </div>
+
+              <div class="tarjeta-blanca">
+                <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 10px;">Método de pago</h3>
+                <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 16px;">
+                  {{ perfil?.metodo_pago_resumen || 'Visa terminada en 4821 · vence 10/27' }}
+                </p>
+                <button class="btn-secundario" style="width: 100%;" (click)="abrirModalMetodoPago()">
+                  Actualizar tarjeta o método de pago
+                </button>
               </div>
             </div>
 
-            <!-- SUB-MODO 2: CREAR O EDITAR PLAN CON VALIDACIONES EN ROJO (Páginas 29, 38 y 43 de Figma) -->
-            <div *ngIf="modoAdminPlan === 'formulario'">
-              <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">GESTIÓN DE PLANES</p>
-              <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">
-                {{ planEditandoId ? 'Actualizar plan' : 'Crear plan' }}
-              </h1>
-              <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 18px;">
-                Define el precio, la disponibilidad y la protección que incluirá el plan.
+            <div class="tarjeta-blanca">
+              <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 12px;">Historial de pagos y comprobantes</h3>
+              <div *ngIf="misPagos.length === 0" style="font-size: 13px; color: var(--texto-secundario);">
+                Aún no hay movimientos de facturación registrados.
+              </div>
+              <div *ngFor="let pg of misPagos"
+                   style="display: flex; justify-content: space-between; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--borde-gris); font-size: 13px;">
+                <div>
+                  <strong>{{ pg.concepto }}</strong>
+                  <div style="font-size: 11px; color: var(--texto-secundario);">{{ pg.codigo_comprobante }} · {{ pg.metodo_pago }} · {{ pg.fecha_pago }}</div>
+                </div>
+                <div style="text-align: right;">
+                  <div style="font-weight: 700;">S/{{ pg.monto | number:'1.2-2' }}</div>
+                  <span class="badge badge-protegida" style="font-size: 11px;">{{ pg.estado }}</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ==================== 10. CENTRO DE AYUDA ==================== -->
+          <div *ngIf="vistaActual === 'ayuda'">
+            <div style="margin-bottom: 20px;">
+              <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">SOPORTE Y GUÍAS</p>
+              <h1 style="font-size: 28px; font-weight: 800;">Centro de ayuda de AegisArt</h1>
+              <p style="font-size: 14px; color: var(--texto-secundario);">
+                Aprende cómo funciona la protección contra IA, el registro Blockchain y la gestión de coincidencias.
+              </p>
+            </div>
+
+            <div class="tarjeta-blanca" style="margin-bottom: 20px;">
+              <div style="display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 14px;">
+                <input type="text" class="input-aegis" style="flex: 1; min-width: 240px;"
+                       [(ngModel)]="busquedaAyuda" (ngModelChange)="cargarAyuda()"
+                       placeholder="Busca un tema (ej: blockchain, marca invisible, plagio, modo oscuro...)">
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button *ngFor="let cat of categoriasAyuda"
+                        [class]="categoriaAyudaActiva === cat ? 'btn-primario' : 'btn-secundario'"
+                        style="padding: 7px 14px; font-size: 12px;"
+                        (click)="categoriaAyudaActiva = cat; cargarAyuda()">
+                  {{ cat }}
+                </button>
+              </div>
+            </div>
+
+            <div *ngIf="articulosAyuda.length === 0" class="tarjeta-blanca" style="text-align: center; padding: 34px; margin-bottom: 20px;">
+              <p style="font-size: 15px; font-weight: 700; margin-bottom: 6px;">No encontramos artículos para "{{ busquedaAyuda }}"</p>
+              <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 14px;">
+                Prueba buscando términos más generales o envíanos tu consulta en el formulario de abajo.
+              </p>
+              <button class="btn-secundario" (click)="busquedaAyuda = ''; categoriaAyudaActiva = 'Todas'; cargarAyuda()">
+                Ver todas las guías
+              </button>
+            </div>
+
+            <div style="display: flex; flex-direction: column; gap: 12px; margin-bottom: 24px;">
+              <div *ngFor="let art of articulosAyuda" class="tarjeta-blanca" style="padding: 18px; cursor: pointer;"
+                   (click)="articuloExpandidoId = (articuloExpandidoId === art.id ? null : art.id)">
+                <div style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+                  <div>
+                    <span class="badge badge-monitoreo" style="margin-bottom: 6px; font-size: 11px;">{{ art.categoria }}</span>
+                    <h3 style="font-size: 15px; font-weight: 700;">{{ art.titulo }}</h3>
+                    <p style="font-size: 12px; color: var(--texto-secundario); margin-top: 2px;">{{ art.resumen }}</p>
+                  </div>
+                  <span style="font-size: 18px; color: var(--morado-primario);">{{ articuloExpandidoId === art.id ? '−' : '+' }}</span>
+                </div>
+                <div *ngIf="articuloExpandidoId === art.id" style="margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--borde-gris); font-size: 13px; line-height: 1.6;">
+                  <p style="margin-bottom: 10px;">{{ art.contenido }}</p>
+                  <div *ngFor="let paso of (art.pasos || [])" style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 4px;">
+                    {{ paso }}
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Formulario consulta personalizada -->
+            <div class="tarjeta-blanca">
+              <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 6px;">¿Aún tienes dudas? Envíanos tu consulta</h3>
+              <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 14px;">Nuestro equipo de soporte revisará tu caso.</p>
+              <div class="grupo-campo">
+                <label>Asunto</label>
+                <input type="text" class="input-aegis" [(ngModel)]="formConsultaAyuda.asunto" placeholder="Ej: Duda sobre verificación de certificado">
+              </div>
+              <div class="grupo-campo">
+                <label>Mensaje</label>
+                <textarea class="textarea-aegis" rows="3" [(ngModel)]="formConsultaAyuda.mensaje" placeholder="Describe detalladamente tu consulta (mínimo 10 caracteres)..."></textarea>
+              </div>
+              <div *ngIf="errorConsultaAyuda" style="color: var(--rojo-error); font-size: 12px; margin-bottom: 10px;">
+                {{ errorConsultaAyuda }}
+              </div>
+              <button class="btn-primario" (click)="enviarConsultaSoporte()">Enviar consulta →</button>
+            </div>
+          </div>
+
+          <!-- ==================== 11. CONFIGURACIÓN (Perfil + Tema + Bandeja de correos) ==================== -->
+          <div *ngIf="vistaActual === 'configuracion'">
+            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">PREFERENCIAS</p>
+            <h1 style="font-size: 28px; font-weight: 800; margin-bottom: 18px;">Configuración de cuenta</h1>
+
+            <div style="display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 20px; margin-bottom: 20px;">
+              <div class="tarjeta-blanca">
+                <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 14px;">Datos de tu perfil</h3>
+                <div class="grupo-campo">
+                  <label>Nombre y apellido</label>
+                  <input type="text" class="input-aegis" [(ngModel)]="formPerfil.nombre_apellido">
+                </div>
+                <div class="grupo-campo">
+                  <label>Correo electrónico</label>
+                  <input type="email" class="input-aegis" [(ngModel)]="formPerfil.correo">
+                </div>
+                <div class="grupo-campo">
+                  <label>Especialidad artística</label>
+                  <input type="text" class="input-aegis" [(ngModel)]="formPerfil.especialidad">
+                </div>
+                <div class="grupo-campo">
+                  <label>Nueva contraseña (opcional, mínimo 8 caracteres)</label>
+                  <input type="password" class="input-aegis" [(ngModel)]="formPerfil.nueva_contrasena" placeholder="Déjalo vacío para mantener tu clave actual">
+                </div>
+                <div *ngIf="errorPerfil" style="color: var(--rojo-error); font-size: 12px; margin-bottom: 10px;">
+                  {{ errorPerfil }}
+                </div>
+                <button class="btn-primario" (click)="guardarPerfil()">Guardar cambios</button>
+              </div>
+
+              <!-- Preferencia de tema Claro / Oscuro -->
+              <div class="tarjeta-blanca">
+                <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 6px;">Apariencia e interfaz</h3>
+                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 14px;">
+                  Elige el tema visual que prefieres; tu selección queda guardada en tu cuenta.
+                </p>
+
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+                  <div (click)="seleccionarTema('claro')"
+                       [style.border-color]="temaActual === 'claro' ? 'var(--morado-primario)' : 'var(--borde-gris)'"
+                       [style.background]="temaActual === 'claro' ? 'var(--lavanda-suave)' : 'var(--bg-soft)'"
+                       style="border: 2px solid; border-radius: 14px; padding: 16px; cursor: pointer;">
+                    <div style="height: 46px; background: #fbfaff; border: 1px solid #e4dcfa; border-radius: 8px; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; color: #22143b; font-weight: 700; font-size: 12px;">
+                      ☀ Modo Claro
+                    </div>
+                    <div style="font-size: 13px; font-weight: 700;">Tema Claro</div>
+                    <div style="font-size: 11px; color: var(--texto-secundario);">Fondo luminoso y limpio</div>
+                  </div>
+
+                  <div (click)="seleccionarTema('oscuro')"
+                       [style.border-color]="temaActual === 'oscuro' ? 'var(--morado-primario)' : 'var(--borde-gris)'"
+                       [style.background]="temaActual === 'oscuro' ? 'var(--lavanda-suave)' : 'var(--bg-soft)'"
+                       style="border: 2px solid; border-radius: 14px; padding: 16px; cursor: pointer;">
+                    <div style="height: 46px; background: #140d24; border: 1px solid #3a2d5c; border-radius: 8px; margin-bottom: 10px; display: flex; align-items: center; justify-content: center; color: #f3effd; font-weight: 700; font-size: 12px;">
+                      🌙 Modo Oscuro
+                    </div>
+                    <div style="font-size: 13px; font-weight: 700;">Tema Oscuro</div>
+                    <div style="font-size: 11px; color: var(--texto-secundario);">Menor fatiga visual</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Bandeja de avisos por correo -->
+            <div class="tarjeta-blanca">
+              <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 6px;">Bandeja de avisos por correo electrónico</h3>
+              <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 14px;">
+                Notificaciones enviadas a tu dirección cuando otro creador declara inspiración en una de tus obras.
               </p>
 
-              <!-- Alerta de validación si faltan campos (Página 38 de Figma) -->
-              <div *ngIf="errorFormularioPlan" style="background: var(--ambar-fondo); border: 1px solid #f0c999; padding: 14px 18px; border-radius: 12px; margin-bottom: 20px;">
-                <p style="font-size: 14px; font-weight: 700; color: #7a4608;">● No se guardaron los cambios</p>
-                <p style="font-size: 13px; color: #7a4608;">{{ errorFormularioPlan }}</p>
+              <div *ngIf="correosRecibidos.length === 0" style="font-size: 13px; color: var(--texto-secundario); padding: 14px 0;">
+                Aún no has recibido correos de reconocimiento de inspiración.
               </div>
 
-              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; margin-bottom: 20px;">
-                <div class="tarjeta-blanca">
-                  <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 14px;">Información del plan</h3>
-                  <div class="grupo-campo">
-                    <label>Nombre del plan *</label>
-                    <input class="input-aegis" [class.input-error]="intentoGuardarPlan && !formPlan.nombre.trim()"
-                           [(ngModel)]="formPlan.nombre" placeholder="Ej. Creador" maxlength="40">
-                    <span *ngIf="intentoGuardarPlan && !formPlan.nombre.trim()" class="texto-error">Ingresa el nombre del plan.</span>
-                    <span class="texto-ayuda">{{ formPlan.nombre.length }}/40 caracteres</span>
-                  </div>
-
-                  <div class="grupo-campo">
-                    <label>Descripción *</label>
-                    <textarea class="textarea-aegis" rows="3" [class.input-error]="intentoGuardarPlan && !formPlan.descripcion.trim()"
-                              [(ngModel)]="formPlan.descripcion" placeholder="Describe los beneficios que incluye el plan" maxlength="200"></textarea>
-                    <span class="texto-ayuda">{{ formPlan.descripcion.length }}/200 caracteres</span>
-                  </div>
-
-                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-                    <div class="grupo-campo">
-                      <label>Precio *</label>
-                      <input type="number" step="0.10" class="input-aegis" [(ngModel)]="formPlan.precio">
-                    </div>
-                    <div class="grupo-campo">
-                      <label>Moneda *</label>
-                      <select class="select-aegis" [(ngModel)]="formPlan.moneda">
-                        <option value="PEN">PEN Sol peruano (S/)</option>
-                      </select>
-                    </div>
-                  </div>
-
-                  <div class="grupo-campo">
-                    <label>Periodicidad *</label>
-                    <select class="select-aegis" [(ngModel)]="formPlan.periodicidad">
-                      <option value="Mensual">Mensual</option>
-                      <option value="Semanal">Semanal</option>
-                    </select>
+              <div *ngFor="let mail of correosRecibidos"
+                   style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px; border: 1px solid var(--borde-gris); border-radius: 12px; margin-bottom: 8px;">
+                <div>
+                  <div style="font-size: 13px; font-weight: 700;">{{ mail.asunto }}</div>
+                  <div style="font-size: 11px; color: var(--texto-secundario); margin-top: 2px;">
+                    Para: {{ mail.destinatario_correo }} · {{ mail.fecha_envio }} · <span style="color: var(--verde-exito);">{{ mail.estado_envio }}</span>
                   </div>
                 </div>
+                <button class="btn-secundario" style="padding: 7px 12px; font-size: 12px;" (click)="correoSeleccionado = mail">
+                  Leer aviso
+                </button>
+              </div>
+            </div>
+          </div>
 
-                <div class="tarjeta-blanca">
-                  <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 14px;">Protección y disponibilidad</h3>
-                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
-                    <div class="grupo-campo">
-                      <label>Obras protegidas *</label>
-                      <input type="number" class="input-aegis" [class.input-error]="intentoGuardarPlan && (!formPlan.obras_protegidas || formPlan.obras_protegidas <= 0)"
-                             [(ngModel)]="formPlan.obras_protegidas" max="1000">
-                      <span class="texto-ayuda">Máximo de obras por cuenta.</span>
-                    </div>
-                    <div class="grupo-campo">
-                      <label>Obras en monitoreo *</label>
-                      <input type="number" class="input-aegis"
-                             [class.input-error]="intentoGuardarPlan && (!formPlan.obras_monitoreo || formPlan.obras_monitoreo > formPlan.obras_protegidas)"
-                             [(ngModel)]="formPlan.obras_monitoreo" max="1000">
-                      <span class="texto-ayuda">No debe superar las protegidas.</span>
-                    </div>
+          <!-- ==================== 12. MODERACIÓN (Solo Moderador / Dueño) ==================== -->
+          <div *ngIf="vistaActual === 'moderacion'">
+            <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 18px; flex-wrap: wrap; gap: 12px;">
+              <div>
+                <p style="font-size: 11px; font-weight: 700; color: var(--morado-primario); text-transform: uppercase;">EQUIPO DE CONFIANZA Y SEGURIDAD</p>
+                <h1 style="font-size: 28px; font-weight: 800;">Centro de moderación y revisión</h1>
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button [class]="tabModeracion === 'sospechosas' ? 'btn-primario' : 'btn-secundario'" style="padding: 8px 14px; font-size: 12px;"
+                        (click)="tabModeracion = 'sospechosas'">
+                  Obras detectadas ({{ datosModeracion?.obras_sospechosas?.length || 0 }})
+                </button>
+                <button [class]="tabModeracion === 'reportes' ? 'btn-primario' : 'btn-secundario'" style="padding: 8px 14px; font-size: 12px;"
+                        (click)="tabModeracion = 'reportes'">
+                  Reclamos de autoría ({{ datosModeracion?.reportes_plagio?.length || 0 }})
+                </button>
+                <button [class]="tabModeracion === 'apelaciones' ? 'btn-primario' : 'btn-secundario'" style="padding: 8px 14px; font-size: 12px;"
+                        (click)="tabModeracion = 'apelaciones'">
+                  Apelaciones ({{ datosModeracion?.casos_en_revision?.length || 0 }})
+                </button>
+              </div>
+            </div>
+
+            <!-- TAB 1: OBRAS DETECTADAS -->
+            <div *ngIf="tabModeracion === 'sospechosas'" style="display: flex; flex-direction: column; gap: 14px;">
+              <div *ngIf="!(datosModeracion?.obras_sospechosas?.length)" class="tarjeta-blanca" style="text-align: center; padding: 30px; color: var(--texto-secundario);">
+                No hay obras sospechosas pendientes en este momento.
+              </div>
+              <div *ngFor="let ob of (datosModeracion?.obras_sospechosas || [])" class="tarjeta-blanca" style="display: grid; grid-template-columns: 110px 1fr; gap: 18px;">
+                <img [src]="ob.url_imagen" [alt]="ob.titulo" style="width: 110px; height: 110px; object-fit: cover; border-radius: 10px; border: 1px solid var(--borde-gris);">
+                <div>
+                  <div style="display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 4px;">
+                    <strong style="font-size: 16px;">{{ ob.titulo }} ({{ ob.codigo_obra }})</strong>
+                    <span class="badge" [ngClass]="ob.estado_moderacion === 'Aprobada' ? 'badge-protegida' : (ob.estado_moderacion === 'Rechazada' ? 'badge-error' : 'badge-alerta')">
+                      {{ ob.estado_moderacion }}
+                    </span>
                   </div>
-
-                  <div class="grupo-campo">
-                    <label>Frecuencia de monitoreo *</label>
-                    <select class="select-aegis" [(ngModel)]="formPlan.frecuencia_monitoreo">
-                      <option value="Diaria">Diaria · cada 24 horas</option>
-                      <option value="Semanal">Semanal</option>
-                    </select>
+                  <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 6px;">Autor: {{ ob.autor }} · {{ ob.fecha }}</p>
+                  <p style="font-size: 12px; color: var(--ambar-alerta); margin-bottom: 8px;">{{ ob.motivo_sospecha }}</p>
+                  <div *ngIf="ob.obra_similar_referencia" style="margin-bottom: 10px;">
+                    <button class="btn-secundario" style="padding: 6px 12px; font-size: 12px;" (click)="obraSospechosaInspeccion = ob">
+                      Inspeccionar comparación ({{ ob.obra_similar_referencia.similitud }}% vs "{{ ob.obra_similar_referencia.titulo }}") →
+                    </button>
                   </div>
-
-                  <div class="grupo-campo">
-                    <label>Estado del plan *</label>
-                    <select class="select-aegis" [(ngModel)]="formPlan.estado">
-                      <option value="Activo">Activo</option>
-                      <option value="Inactivo">Inactivo</option>
-                    </select>
-                  </div>
-
-                  <div style="display: flex; justify-content: flex-end; gap: 12px; margin-top: 24px;">
-                    <button class="btn-secundario" (click)="modoAdminPlan = 'listado'">Cancelar</button>
-                    <button class="btn-primario" (click)="guardarPlan()">
-                      {{ planEditandoId ? 'Guardar cambios' : 'Crear plan' }}
+                  <div style="display: flex; gap: 8px; align-items: center; flex-wrap: wrap;">
+                    <input type="text" class="input-aegis" style="flex: 1; min-width: 220px;" [(ngModel)]="ob.comentario_moderador" placeholder="Observaciones para el autor...">
+                    <button class="btn-primario" style="padding: 8px 14px; font-size: 12px;"
+                            [disabled]="!permisoMod('puede_revisar_sospechosas')"
+                            (click)="decidirObraSospechosa(ob.id, 'Aprobada', ob.comentario_moderador)">
+                      Aprobar obra
+                    </button>
+                    <button class="btn-secundario" style="padding: 8px 14px; font-size: 12px; color: var(--rojo-error);"
+                            [disabled]="!permisoMod('puede_revisar_sospechosas')"
+                            (click)="decidirObraSospechosa(ob.id, 'Rechazada', ob.comentario_moderador)">
+                      Rechazar por plagio
                     </button>
                   </div>
                 </div>
               </div>
             </div>
 
-            <!-- SUB-MODO 3: PLAN CREADO CON ÉXITO (Página 30 de Figma) -->
-            <div *ngIf="modoAdminPlan === 'exito' && planRecienGuardado">
-              <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">GESTIÓN DE PLANES</p>
-              <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">Plan guardado con éxito</h1>
-              <div style="background: var(--verde-fondo); border: 1px solid var(--verde-exito); color: var(--verde-exito); padding: 14px 18px; border-radius: 12px; margin: 16px 0 22px;">
-                <strong>● El plan {{ planRecienGuardado.nombre }} se ha guardado correctamente.</strong>
-                <p style="font-size: 13px;">La configuración se ha guardado en PostgreSQL y está disponible en la plataforma.</p>
+            <!-- TAB 2: RECLAMOS DE AUTORÍA -->
+            <div *ngIf="tabModeracion === 'reportes'" style="display: flex; flex-direction: column; gap: 14px;">
+              <div *ngIf="!(datosModeracion?.reportes_plagio?.length)" class="tarjeta-blanca" style="text-align: center; padding: 30px; color: var(--texto-secundario);">
+                No hay reclamos de autoría registrados.
               </div>
+              <div *ngFor="let rp of (datosModeracion?.reportes_plagio || [])" class="tarjeta-blanca">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px;">
+                  <div>
+                    <strong style="font-size: 16px;">{{ rp.codigo_reporte }} · {{ rp.titulo_obra }} ({{ rp.codigo_obra }})</strong>
+                    <div style="font-size: 12px; color: var(--texto-secundario);">
+                      Reclama: <strong>{{ rp.reportante }}</strong> · Autor reportado: {{ rp.autor_reportado }} · {{ rp.fecha_creacion }}
+                    </div>
+                  </div>
+                  <span class="badge" [ngClass]="rp.estado === 'Aprobado' ? 'badge-protegida' : (rp.estado === 'Rechazado' ? 'badge-error' : 'badge-alerta')">
+                    {{ rp.estado }}
+                  </span>
+                </div>
 
-              <div class="tarjeta-blanca" style="margin-bottom: 20px;">
-                <h3 style="font-size: 18px; font-weight: 700; margin-bottom: 10px;">{{ planRecienGuardado.nombre }}</h3>
-                <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 14px;">{{ planRecienGuardado.descripcion }}</p>
-                <p style="font-size: 14px;">
-                  <strong>Precio:</strong> S/{{ planRecienGuardado.precio }} ({{ planRecienGuardado.periodicidad }}) ·
-                  <strong>Obras protegidas:</strong> {{ planRecienGuardado.obras_protegidas }} ·
-                  <strong>Monitoreo:</strong> {{ planRecienGuardado.obras_monitoreo }} ({{ planRecienGuardado.frecuencia_monitoreo }})
+                <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 12px;">
+                  <div style="padding: 10px; background: var(--bg-soft); border-radius: 10px;">
+                    <div style="font-size: 11px; font-weight: 700; margin-bottom: 6px;">Publicación reportada en catálogo</div>
+                    <img [src]="rp.url_imagen_reportada" alt="Reportada" style="width: 100%; max-height: 170px; object-fit: contain; border-radius: 8px;">
+                  </div>
+                  <div style="padding: 10px; background: var(--bg-soft); border-radius: 10px;">
+                    <div style="font-size: 11px; font-weight: 700; margin-bottom: 6px;">
+                      Prueba del reclamante
+                      <span *ngIf="rp.similitud_prueba_porcentaje" style="color: var(--morado-primario);">({{ rp.similitud_prueba_porcentaje }}% similitud IA)</span>
+                    </div>
+                    <img *ngIf="rp.url_archivo_prueba" [src]="rp.url_archivo_prueba" alt="Prueba" style="width: 100%; max-height: 170px; object-fit: contain; border-radius: 8px;">
+                    <p *ngIf="!rp.url_archivo_prueba" style="font-size: 12px; color: var(--texto-secundario); padding: 24px 0;">
+                      Sin archivo adjunto (evidencia textual / URL externa).
+                    </p>
+                  </div>
+                </div>
+
+                <p style="font-size: 13px; margin-bottom: 6px;"><strong>Motivo:</strong> {{ rp.motivo }}</p>
+                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 10px;">{{ rp.descripcion_evidencia }}</p>
+
+                <div *ngIf="rp.estado === 'Pendiente'" style="display: grid; grid-template-columns: 240px 1fr auto auto; gap: 10px; align-items: center;">
+                  <select class="select-aegis" [(ngModel)]="rp.clasificacionInput">
+                    <option value="Uso no autorizado de arte previo">Uso no autorizado de arte previo</option>
+                    <option value="Derivación sin atribución">Derivación sin atribución</option>
+                    <option value="Autoría original verificada">Autoría original verificada</option>
+                    <option value="Evidencia insuficiente">Evidencia insuficiente</option>
+                  </select>
+                  <input type="text" class="input-aegis" [(ngModel)]="rp.comentarioInput" placeholder="Justificación técnica (mín. 10 caracteres)...">
+                  <button class="btn-primario" style="padding: 9px 14px; font-size: 12px;"
+                          [disabled]="!permisoMod('puede_gestionar_reportes')"
+                          (click)="resolverReportePlagioUI(rp, 'Aprobado')">
+                    Aprobar y retirar obra
+                  </button>
+                  <button class="btn-secundario" style="padding: 9px 14px; font-size: 12px;"
+                          [disabled]="!permisoMod('puede_gestionar_reportes')"
+                          (click)="resolverReportePlagioUI(rp, 'Rechazado')">
+                    Rechazar reclamo
+                  </button>
+                </div>
+                <div *ngIf="rp.estado !== 'Pendiente'" style="padding: 10px; border-radius: 8px; background: var(--bg-soft); font-size: 12px;">
+                  <strong>Clasificación:</strong> {{ rp.clasificacion_caso }} · <strong>Comentario:</strong> {{ rp.comentarios_moderador }}
+                </div>
+              </div>
+            </div>
+
+            <!-- TAB 3: APELACIONES DE MONITOREO -->
+            <div *ngIf="tabModeracion === 'apelaciones'" style="display: flex; flex-direction: column; gap: 12px;">
+              <div *ngIf="!(datosModeracion?.casos_en_revision?.length)" class="tarjeta-blanca" style="text-align: center; padding: 30px; color: var(--texto-secundario);">
+                No hay apelaciones en revisión actualmente.
+              </div>
+              <div *ngFor="let caso of (datosModeracion?.casos_en_revision || [])" class="tarjeta-blanca">
+                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                  <strong>{{ caso.codigo_completo }} · {{ caso.obra_titulo }}</strong>
+                  <span class="badge" [ngClass]="caso.estado_moderador === 'Aceptada' ? 'badge-protegida' : (caso.estado_moderador === 'Rechazada' ? 'badge-error' : 'badge-alerta')">
+                    {{ caso.estado_moderador || 'En revisión' }}
+                  </span>
+                </div>
+                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 10px;">
+                  Autor: {{ caso.autor }} · Similitud: {{ caso.similitud }}% · Marca DCT: {{ caso.marca_invisible_detectada ? 'Sí' : 'No' }}
                 </p>
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                  <input type="text" class="input-aegis" style="flex: 1;" [(ngModel)]="caso.comentarios_moderador" placeholder="Resolución de apelación...">
+                  <button class="btn-primario" style="padding: 8px 14px; font-size: 12px;"
+                          [disabled]="!permisoMod('puede_resolver_apelaciones')"
+                          (click)="decidirApelacion(caso.id, 'Aceptada', caso.comentarios_moderador)">
+                    Aceptar reclamo
+                  </button>
+                  <button class="btn-secundario" style="padding: 8px 14px; font-size: 12px;"
+                          [disabled]="!permisoMod('puede_resolver_apelaciones')"
+                          (click)="decidirApelacion(caso.id, 'Rechazada', caso.comentarios_moderador)">
+                    Desestimar
+                  </button>
+                </div>
               </div>
+            </div>
 
-              <div style="display: flex; justify-content: flex-end; gap: 12px;">
-                <button class="btn-secundario" (click)="iniciarCrearPlan()">Crear otro plan</button>
-                <button class="btn-primario" (click)="modoAdminPlan = 'listado'; cargarPlanes()">Ver planes</button>
+            <!-- Rendimiento del Motor IA (solo si tiene permiso) -->
+            <div *ngIf="permisoMod('puede_ver_metricas_ia') && metricasIa" class="tarjeta-blanca" style="margin-top: 20px;">
+              <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 10px;">Rendimiento del motor de clasificación visual</h3>
+              <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; font-size: 13px;">
+                <div style="padding: 12px; background: var(--bg-soft); border-radius: 10px;">
+                  <div style="font-size: 11px; color: var(--texto-secundario);">Algoritmo activo</div>
+                  <strong>{{ metricasIa.algoritmo }}</strong>
+                </div>
+                <div style="padding: 12px; background: var(--bg-soft); border-radius: 10px;">
+                  <div style="font-size: 11px; color: var(--texto-secundario);">Exactitud (Test)</div>
+                  <strong style="color: var(--morado-primario);">{{ metricasIa.accuracy_porcentaje }}%</strong>
+                </div>
+                <div style="padding: 12px; background: var(--bg-soft); border-radius: 10px;">
+                  <div style="font-size: 11px; color: var(--texto-secundario);">F1-Score (Test)</div>
+                  <strong style="color: var(--verde-exito);">{{ metricasIa.f1_score_porcentaje }}%</strong>
+                </div>
+                <div style="padding: 12px; background: var(--bg-soft); border-radius: 10px;">
+                  <div style="font-size: 11px; color: var(--texto-secundario);">Muestras auditadas</div>
+                  <strong>{{ metricasIa.total_registros_dataset }} imágenes</strong>
+                </div>
               </div>
             </div>
           </div>
 
-          <!-- =========================================================================
-               SECCIÓN 9: CONFIGURACIÓN / TU PERFIL CREATIVO (US-07 - Figura 48)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'configuracion'">
-            <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">PREFERENCIAS</p>
-            <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">Tu perfil creativo</h1>
-            <p style="font-size: 14px; color: var(--texto-secundario); margin-bottom: 24px;">Tu espacio, a tu manera.</p>
-
-            <div style="display: grid; grid-template-columns: 1.15fr 0.85fr; gap: 28px;">
-              <div class="tarjeta-blanca">
-                <h3 style="font-size: 17px; font-weight: 700; margin-bottom: 18px;">Datos del perfil</h3>
-
-                <div *ngIf="mensajePerfilGuardado" style="background: var(--verde-fondo); color: var(--verde-exito); padding: 10px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; margin-bottom: 14px;">
-                  {{ mensajePerfilGuardado }}
-                </div>
-
-                <div class="grupo-campo">
-                  <label>Nombre</label>
-                  <input class="input-aegis" [(ngModel)]="formPerfil.nombre_apellido">
-                </div>
-
-                <div class="grupo-campo">
-                  <label>Correo</label>
-                  <input class="input-aegis" [(ngModel)]="formPerfil.correo">
-                </div>
-
-                <div class="grupo-campo">
-                  <label>Especialidad</label>
-                  <input class="input-aegis" [(ngModel)]="formPerfil.especialidad">
-                </div>
-
-                <div class="grupo-campo">
-                  <label>Cambiar contraseña (US-07 · Opcional)</label>
-                  <input type="password" class="input-aegis" [(ngModel)]="formPerfil.nueva_contrasena" placeholder="Dejar en blanco para mantener la actual">
-                </div>
-
-                <button class="btn-primario" style="width: 100%; margin-top: 8px;" (click)="guardarCambiosPerfil()">
-                  Guardar cambios
+          <!-- ==================== 13. PANEL EJECUTIVO DUEÑO (KPIs + Gráficos SVG + Planes + Moderadores) ==================== -->
+          <div *ngIf="vistaActual === 'admin_planes'">
+            <div style="display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 18px; flex-wrap: wrap; gap: 12px;">
+              <div>
+                <p style="font-size: 11px; font-weight: 700; color: var(--morado-primario); text-transform: uppercase;">ADMINISTRACIÓN EJECUTIVA</p>
+                <h1 style="font-size: 28px; font-weight: 800;">Panel de gestión y analítica</h1>
+              </div>
+              <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                <button [class]="tabAdmin === 'metricas' ? 'btn-primario' : 'btn-secundario'" style="padding: 9px 15px; font-size: 13px;"
+                        (click)="tabAdmin = 'metricas'; cargarAdmin()">
+                  Resumen y gráficos
+                </button>
+                <button [class]="tabAdmin === 'planes' ? 'btn-primario' : 'btn-secundario'" style="padding: 9px 15px; font-size: 13px;"
+                        (click)="tabAdmin = 'planes'; cargarPlanes()">
+                  Planes de suscripción
+                </button>
+                <button [class]="tabAdmin === 'moderadores' ? 'btn-primario' : 'btn-secundario'" style="padding: 9px 15px; font-size: 13px;"
+                        (click)="tabAdmin = 'moderadores'; cargarModeradores()">
+                  Equipo de moderación
                 </button>
               </div>
-
-              <div class="tarjeta-blanca">
-                <h3 style="font-size: 17px; font-weight: 700; margin-bottom: 6px;">Plan {{ perfil?.nombre_plan || 'Creador' }}</h3>
-                <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 10px;">
-                  {{ perfil?.limite_obras_plan || 50 }} obras · Protección y monitoreo
-                </p>
-                <div class="barra-progreso-fondo" style="margin-bottom: 8px;">
-                  <div class="barra-progreso-relleno"
-                       [style.width.%]="((perfil?.obras_protegidas_actuales || 0) / (perfil?.limite_obras_plan || 50)) * 100"></div>
-                </div>
-                <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 22px;">
-                  {{ perfil?.obras_protegidas_actuales || 0 }} de {{ perfil?.limite_obras_plan || 50 }} obras protegidas
-                </p>
-
-                <div style="display: flex; flex-direction: column; gap: 12px;">
-                  <button class="btn-secundario" (click)="cambiarSeccion('suscripciones')">Explorar AegisArt Pro</button>
-                  <button class="btn-secundario" (click)="salirAlLogin()">Cerrar sesión / Ver login</button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <!-- =========================================================================
-               SECCIÓN 10: ESPACIO DE MODERACIÓN (US-09 y US-10 - Páginas 59 y 61 de Figma)
-               ========================================================================= -->
-          <div *ngIf="seccionActual === 'moderacion'">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px;">
-              <div>
-                <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">MODERACIÓN</p>
-                <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">Espacio de moderación</h1>
-                <p style="font-size: 14px; color: var(--texto-secundario);">
-                  Revisión de apelaciones de plagio y de obras digitales clasificadas como sospechosas (US-09 y US-10).
-                </p>
-              </div>
             </div>
 
-            <div *ngIf="mensajeModeracion"
-                 style="background: var(--verde-fondo); border: 1px solid var(--verde-exito); color: var(--verde-exito); padding: 12px 16px; border-radius: 12px; font-size: 13px; font-weight: 600; margin-bottom: 18px;">
-              {{ mensajeModeracion }}
-            </div>
-
-            <!-- Alertas recientes recibidas por el Moderador (US-09) -->
-            <div *ngIf="datosModeracion?.notificaciones_moderador?.length" class="tarjeta-blanca"
-                 style="margin-bottom: 20px; border-color: #f0c999; background: #fffaf2;">
-              <h3 style="font-size: 15px; font-weight: 700; color: #8c5800; margin-bottom: 10px;">
-                🔔 Alertas recibidas de obras sospechosas y apelaciones (US-09)
-              </h3>
-              <div *ngFor="let nm of datosModeracion.notificaciones_moderador"
-                   style="display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; padding: 8px 0; border-top: 1px solid #f3e4cd; font-size: 13px;">
-                <div>
-                  <span *ngIf="nm.referencia_codigo" class="badge badge-alerta" style="margin-right: 8px;">{{ nm.referencia_codigo }}</span>
-                  <strong>{{ nm.titulo }}</strong>
-                  <p style="font-size: 12px; color: var(--texto-secundario); margin-top: 2px;">{{ nm.mensaje }}</p>
+            <!-- SUBTAB 1: MÉTRICAS Y GRÁFICOS VISUALES (US-12) -->
+            <div *ngIf="tabAdmin === 'metricas' && metricasDueno">
+              <div style="display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-bottom: 20px;">
+                <div class="tarjeta-blanca" style="padding: 18px;">
+                  <div style="font-size: 11px; color: var(--texto-secundario); margin-bottom: 6px;">Artistas registrados</div>
+                  <div style="font-size: 28px; font-weight: 800; color: var(--morado-primario);">{{ metricasDueno.total_artistas_registrados }}</div>
                 </div>
-                <span style="font-size: 11px; color: var(--texto-secundario); white-space: nowrap;">{{ nm.fecha }}</span>
-              </div>
-            </div>
-
-            <!-- Tarjeta de Evidencia del Modelo de IA Supervisado (Exigido en Cap. 2 y Cap. 3 del APF3) -->
-            <div *ngIf="metricasIaApf3" class="tarjeta-blanca" style="margin-bottom: 24px; background: #faf8ff; border-color: var(--lavanda-borde);">
-              <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 10px;">
-                <span class="badge badge-protegida">Motor IA Activo · {{ metricasIaApf3.algoritmo }}</span>
-                <span style="font-size: 12px; color: var(--texto-secundario);">
-                  Dataset: {{ metricasIaApf3.total_registros_dataset }} obras ({{ metricasIaApf3.registros_entrenamiento_80 }} train / {{ metricasIaApf3.registros_prueba_20 }} test) · CV F1: {{ metricasIaApf3.cv_f1_entrenamiento_porcentaje || metricasIaApf3.f1_score_porcentaje }}% · ROC-AUC: {{ metricasIaApf3.roc_auc_porcentaje || 99 }}%
-                </span>
-              </div>
-              <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 10px;">
-                <div style="background: #fff; padding: 12px; border-radius: 10px; border: 1px solid var(--borde-gris);">
-                  <p style="font-size: 11px; color: var(--texto-secundario);">Accuracy (Exactitud)</p>
-                  <p style="font-size: 22px; font-weight: 800; color: var(--morado-primario);">{{ metricasIaApf3.accuracy_porcentaje }}%</p>
+                <div class="tarjeta-blanca" style="padding: 18px;">
+                  <div style="font-size: 11px; color: var(--texto-secundario); margin-bottom: 6px;">Obras protegidas</div>
+                  <div style="font-size: 28px; font-weight: 800;">{{ metricasDueno.total_obras_registradas }}</div>
                 </div>
-                <div style="background: #fff; padding: 12px; border-radius: 10px; border: 1px solid var(--borde-gris);">
-                  <p style="font-size: 11px; color: var(--texto-secundario);">Precision</p>
-                  <p style="font-size: 22px; font-weight: 800; color: var(--verde-exito);">{{ metricasIaApf3.precision_porcentaje }}%</p>
+                <div class="tarjeta-blanca" style="padding: 18px;">
+                  <div style="font-size: 11px; color: var(--texto-secundario); margin-bottom: 6px;">Certificados Blockchain</div>
+                  <div style="font-size: 28px; font-weight: 800; color: var(--verde-exito);">{{ metricasDueno.total_certificados_blockchain }}</div>
                 </div>
-                <div style="background: #fff; padding: 12px; border-radius: 10px; border: 1px solid var(--borde-gris);">
-                  <p style="font-size: 11px; color: var(--texto-secundario);">Recall (Sensibilidad)</p>
-                  <p style="font-size: 22px; font-weight: 800; color: #3d2c7a;">{{ metricasIaApf3.recall_porcentaje }}%</p>
+                <div class="tarjeta-blanca" style="padding: 18px;">
+                  <div style="font-size: 11px; color: var(--texto-secundario); margin-bottom: 6px;">Moderadores activos</div>
+                  <div style="font-size: 28px; font-weight: 800; color: var(--azul-info);">{{ metricasDueno.total_moderadores_activos }}</div>
                 </div>
-                <div style="background: #fff; padding: 12px; border-radius: 10px; border: 1px solid var(--borde-gris);">
-                  <p style="font-size: 11px; color: var(--texto-secundario);">F1-Score</p>
-                  <p style="font-size: 22px; font-weight: 800; color: var(--ambar-alerta);">{{ metricasIaApf3.f1_score_porcentaje }}%</p>
+                <div class="tarjeta-blanca" style="padding: 18px;">
+                  <div style="font-size: 11px; color: var(--texto-secundario); margin-bottom: 6px;">Ingreso mensual est.</div>
+                  <div style="font-size: 24px; font-weight: 800; color: var(--verde-exito);">S/{{ metricasDueno.ingresos_mensuales_estimados | number:'1.2-2' }}</div>
                 </div>
               </div>
-              <p *ngIf="metricasIaApf3.justificacion_tecnica" style="font-size: 12px; color: var(--texto-secundario); margin-top: 12px; line-height: 1.45;">
-                {{ metricasIaApf3.justificacion_tecnica }}
-              </p>
-              <details *ngIf="metricasIaApf3.comparativa_algoritmos?.length" style="margin-top: 10px; font-size: 12px;">
-                <summary style="cursor: pointer; font-weight: 700; color: var(--morado-primario);">
-                  Ver comparativa experimental de los {{ metricasIaApf3.comparativa_algoritmos.length }} algoritmos evaluados (Supervisado vs. No Supervisado)
-                </summary>
-                <table style="width: 100%; border-collapse: collapse; margin-top: 10px; background: #fff; border-radius: 8px; overflow: hidden;">
-                  <thead>
-                    <tr style="border-bottom: 1px solid var(--borde-gris); text-align: left; color: var(--texto-secundario);">
-                      <th style="padding: 8px;">Modelo</th>
-                      <th style="padding: 8px;">Enfoque</th>
-                      <th style="padding: 8px;">Accuracy</th>
-                      <th style="padding: 8px;">F1 Test</th>
-                      <th style="padding: 8px;">CV F1</th>
-                      <th style="padding: 8px;">Cordura OOD</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr *ngFor="let alg of metricasIaApf3.comparativa_algoritmos" style="border-bottom: 1px solid var(--borde-gris);">
-                      <td style="padding: 8px; font-weight: 600;">{{ alg.modelo }}</td>
-                      <td style="padding: 8px;">{{ alg.enfoque }}</td>
-                      <td style="padding: 8px;">{{ alg.accuracy_porcentaje }}%</td>
-                      <td style="padding: 8px; font-weight: 700;">{{ alg.f1_score_porcentaje }}%</td>
-                      <td style="padding: 8px;">{{ alg.cv_f1_porcentaje !== null && alg.cv_f1_porcentaje !== undefined ? (alg.cv_f1_porcentaje + '%') : ('Sil=' + (alg.silhouette_score ?? 'N/A')) }}</td>
-                      <td style="padding: 8px;">{{ alg.cordura_dominio }}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </details>
-            </div>
 
-            <!-- Tabla 1: Casos en revisión (Página 59 de Figma: AEG-003) -->
-            <div class="tarjeta-blanca" style="margin-bottom: 24px;">
-              <h3 style="font-size: 17px; font-weight: 700; margin-bottom: 14px;">Casos en revisión</h3>
-              <table style="width: 100%; border-collapse: collapse; font-size: 14px;">
-                <thead>
-                  <tr style="border-bottom: 1px solid var(--borde-gris); text-align: left; color: var(--texto-secundario);">
-                    <th style="padding: 12px;">Caso</th>
-                    <th style="padding: 12px;">Obra</th>
-                    <th style="padding: 12px;">Similitud</th>
-                    <th style="padding: 12px;">Motivo</th>
-                    <th style="padding: 12px;">Fecha</th>
-                    <th style="padding: 12px;">Estado</th>
-                    <th style="padding: 12px;">Acción</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr *ngFor="let c of datosModeracion?.casos_en_revision" style="border-bottom: 1px solid var(--borde-gris);">
-                    <td style="padding: 12px; font-weight: 700;">{{ c.codigo_caso }}</td>
-                    <td style="padding: 12px;">{{ c.obra_titulo }}</td>
-                    <td style="padding: 12px;">
-                      <span class="badge badge-alerta">{{ c.similitud }}%</span>
-                    </td>
-                    <td style="padding: 12px;">{{ c.motivo }}</td>
-                    <td style="padding: 12px;">{{ c.fecha }}</td>
-                    <td style="padding: 12px;">
-                      <span class="badge" [ngClass]="c.estado_moderador === 'Aceptada' ? 'badge-protegida' : 'badge-monitoreo'">
-                        {{ c.estado_moderador }}
+              <!-- Fila 1 de Gráficos SVG -->
+              <div style="display: grid; grid-template-columns: 1.25fr 1fr; gap: 20px; margin-bottom: 20px;">
+                <!-- Gráfico 1: Barras agrupadas SVG de crecimiento mensual -->
+                <div class="tarjeta-blanca">
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; flex-wrap: wrap; gap: 8px;">
+                    <div>
+                      <h3 style="font-size: 15px; font-weight: 700;">Crecimiento de artistas y obras</h3>
+                      <p style="font-size: 12px; color: var(--texto-secundario);">Evolución comparativa del catálogo y comunidad</p>
+                    </div>
+                    <div style="display: flex; gap: 12px; font-size: 11px;">
+                      <span style="display: inline-flex; align-items: center; gap: 5px;">
+                        <span style="width: 10px; height: 10px; border-radius: 3px; background: #129c68; display: inline-block;"></span> Artistas
                       </span>
-                    </td>
-                    <td style="padding: 12px;">
-                      <button class="btn-secundario" style="font-size: 12px; padding: 6px 14px;" (click)="abrirDetalleModeracion(c)">
-                        Revisar →
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+                      <span style="display: inline-flex; align-items: center; gap: 5px;">
+                        <span style="width: 10px; height: 10px; border-radius: 3px; background: #7b4dff; display: inline-block;"></span> Obras
+                      </span>
+                    </div>
+                  </div>
+
+                  <svg viewBox="0 0 480 215" style="width: 100%; height: 220px; display: block;">
+                    <line x1="40" y1="25" x2="460" y2="25" stroke="var(--borde-gris)" stroke-dasharray="4 4"/>
+                    <line x1="40" y1="75" x2="460" y2="75" stroke="var(--borde-gris)" stroke-dasharray="4 4"/>
+                    <line x1="40" y1="125" x2="460" y2="125" stroke="var(--borde-gris)" stroke-dasharray="4 4"/>
+                    <line x1="40" y1="175" x2="460" y2="175" stroke="var(--borde-gris)" stroke-width="1.5"/>
+
+                    <g *ngFor="let g of barrasCrecimientoSvg()">
+                      <rect [attr.x]="g.xArt" [attr.y]="g.yArt" width="26" [attr.height]="g.hArt" rx="5" fill="#129c68"/>
+                      <text [attr.x]="g.xArt + 13" [attr.y]="g.yArt - 5" text-anchor="middle" font-size="10" font-weight="700" fill="var(--texto-principal)">{{ g.artistas }}</text>
+
+                      <rect [attr.x]="g.xObra" [attr.y]="g.yObra" width="26" [attr.height]="g.hObra" rx="5" fill="#7b4dff"/>
+                      <text [attr.x]="g.xObra + 13" [attr.y]="g.yObra - 5" text-anchor="middle" font-size="10" font-weight="700" fill="var(--texto-principal)">{{ g.obras }}</text>
+
+                      <text [attr.x]="g.xCentro" y="196" text-anchor="middle" font-size="11" fill="var(--texto-secundario)">{{ g.mes }}</text>
+                    </g>
+                  </svg>
+                </div>
+
+                <!-- Gráfico 2: Donut SVG de estado de obras -->
+                <div class="tarjeta-blanca">
+                  <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 4px;">Distribución del portafolio por estado</h3>
+                  <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 12px;">Proporción actual de obras registradas</p>
+
+                  <div style="display: flex; align-items: center; gap: 20px; flex-wrap: wrap;">
+                    <svg viewBox="0 0 150 150" style="width: 156px; height: 156px; flex-shrink: 0;">
+                      <circle cx="75" cy="75" r="52" fill="none" stroke="var(--bg-muted)" stroke-width="20"/>
+                      <circle *ngFor="let seg of segmentosDonutEstados()"
+                              cx="75" cy="75" r="52" fill="none"
+                              [attr.stroke]="seg.color"
+                              stroke-width="20"
+                              [attr.stroke-dasharray]="seg.dashArray"
+                              [attr.stroke-dashoffset]="seg.dashOffset"
+                              transform="rotate(-90 75 75)"/>
+                      <text x="75" y="72" text-anchor="middle" font-size="22" font-weight="800" fill="var(--texto-principal)">
+                        {{ metricasDueno.total_obras_registradas }}
+                      </text>
+                      <text x="75" y="88" text-anchor="middle" font-size="10" fill="var(--texto-secundario)">obras</text>
+                    </svg>
+
+                    <div style="flex: 1; display: flex; flex-direction: column; gap: 8px; font-size: 12px;">
+                      <div *ngFor="let item of segmentosDonutEstados()" style="display: flex; justify-content: space-between; align-items: center; gap: 8px;">
+                        <span style="display: inline-flex; align-items: center; gap: 7px;">
+                          <span [style.background]="item.color" style="width: 10px; height: 10px; border-radius: 3px; display: inline-block;"></span>
+                          {{ item.estado }}
+                        </span>
+                        <strong>{{ item.cantidad }} ({{ item.porcentaje }}%)</strong>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Fila 2 de Gráficos: Adopción de planes + Actividad de seguridad -->
+              <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 20px;">
+                <div class="tarjeta-blanca">
+                  <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 4px;">Artistas por plan de suscripción</h3>
+                  <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 14px;">Distribución comercial y cobertura elegida</p>
+                  <div *ngFor="let dp of (metricasDueno.distribucion_planes || [])" style="margin-bottom: 12px;">
+                    <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px;">
+                      <strong>{{ dp.plan }} <span style="font-weight: 400; color: var(--texto-secundario);">(S/{{ dp.precio | number:'1.2-2' }})</span></strong>
+                      <span>{{ dp.artistas }} artista(s)</span>
+                    </div>
+                    <div class="barra-progreso-fondo" style="margin: 0; height: 10px;">
+                      <div class="barra-progreso-relleno" [style.width.%]="anchoBarraPlan(dp.artistas)"></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="tarjeta-blanca">
+                  <h3 style="font-size: 15px; font-weight: 700; margin-bottom: 4px;">Actividad de protección y alertas</h3>
+                  <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 14px;">Eventos detectados por el sistema de monitoreo y moderación</p>
+                  <div *ngFor="let act of (metricasDueno.actividad_seguridad || [])" style="margin-bottom: 12px;">
+                    <div style="display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 4px;">
+                      <strong>{{ act.etiqueta }}</strong>
+                      <span>{{ act.valor }} evento(s)</span>
+                    </div>
+                    <div class="barra-progreso-fondo" style="margin: 0; height: 10px;">
+                      <div class="barra-progreso-relleno" style="background: linear-gradient(90deg, var(--azul-info), var(--morado-primario));" [style.width.%]="anchoBarraSeguridad(act.valor)"></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
 
-            <!-- Tabla 2: Obras digitales marcadas como sospechosas al subirse (US-09 y US-10) -->
-            <div class="tarjeta-blanca">
-              <h3 style="font-size: 17px; font-weight: 700; margin-bottom: 6px;">
-                Obras digitales marcadas como sospechosas por el sistema (US-09 / US-10)
-              </h3>
-              <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 14px;">
-                Clasificación automática por Gradient Boosting ML (pHash, CLIP 512-d, marca invisible DCT/DWT, entropía visual, bordes Canny y declaración de inspiración US-08).
-              </p>
+            <!-- SUBTAB 2: PLANES DE SUSCRIPCIÓN (US-06) -->
+            <div *ngIf="tabAdmin === 'planes'">
+              <div class="tarjeta-blanca" style="margin-bottom: 16px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
+                <div style="display: flex; gap: 10px; flex-wrap: wrap;">
+                  <input type="text" class="input-aegis" style="width: 210px;" [(ngModel)]="filtroBuscarPlan" (ngModelChange)="cargarPlanes()" placeholder="Buscar plan...">
+                  <select class="select-aegis" style="width: 170px;" [(ngModel)]="filtroEstadoPlan" (ngModelChange)="cargarPlanes()">
+                    <option value="Todos los estados">Todos los estados</option>
+                    <option value="Activo">Activo</option>
+                    <option value="Inactivo">Inactivo</option>
+                  </select>
+                  <select class="select-aegis" style="width: 190px;" [(ngModel)]="filtroPeriodPlan" (ngModelChange)="cargarPlanes()">
+                    <option value="Todas las periodicidades">Todas las periodicidades</option>
+                    <option value="Semanal">Semanal</option>
+                    <option value="Mensual">Mensual</option>
+                    <option value="Anual">Anual</option>
+                  </select>
+                </div>
+                <button class="btn-primario" (click)="abrirModalNuevoPlan()">+ Crear plan</button>
+              </div>
 
-              <p *ngIf="!datosModeracion?.obras_sospechosas?.length" style="font-size: 13px; color: var(--texto-secundario);">
-                No hay obras sospechosas pendientes en este momento.
-              </p>
-
-              <table *ngIf="datosModeracion?.obras_sospechosas?.length" style="width: 100%; border-collapse: collapse; font-size: 14px;">
-                <thead>
-                  <tr style="border-bottom: 1px solid var(--borde-gris); text-align: left; color: var(--texto-secundario);">
-                    <th style="padding: 12px;">Código</th>
-                    <th style="padding: 12px;">Título</th>
-                    <th style="padding: 12px;">Autor</th>
-                    <th style="padding: 12px;">Motivo de alerta</th>
-                    <th style="padding: 12px;">Estado</th>
-                    <th style="padding: 12px;">Decisión del Moderador (US-10)</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr *ngFor="let os of datosModeracion.obras_sospechosas" style="border-bottom: 1px solid var(--borde-gris);">
-                    <td style="padding: 12px; font-weight: 700;">{{ os.codigo_obra }}</td>
-                    <td style="padding: 12px;">{{ os.titulo }}</td>
-                    <td style="padding: 12px;">{{ os.autor }}</td>
-                    <td style="padding: 12px; font-size: 12px; color: var(--ambar-alerta);">{{ os.motivo_sospecha }}</td>
-                    <td style="padding: 12px;">{{ os.estado_moderacion }}</td>
-                    <td style="padding: 12px; display: flex; gap: 6px;">
-                      <button class="btn-primario" style="padding: 6px 10px; font-size: 12px;" (click)="decidirObraSospechosa(os.id, 'Aprobada')">Aprobar</button>
-                      <button class="btn-secundario" style="padding: 6px 10px; font-size: 12px;" (click)="decidirObraSospechosa(os.id, 'Rechazada')">Rechazar</button>
-                      <button class="btn-secundario" style="padding: 6px 10px; font-size: 12px; color: var(--rojo-error);" (click)="decidirObraSospechosa(os.id, 'Reportada')">Reportar</button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              <div style="display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px;">
+                <div *ngFor="let p of planesLista" class="tarjeta-blanca">
+                  <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
+                    <h3 style="font-size: 18px; font-weight: 800;">{{ p.nombre }}</h3>
+                    <span class="badge" [ngClass]="p.estado === 'Activo' ? 'badge-protegida' : 'badge-inactivo'">{{ p.estado }}</span>
+                  </div>
+                  <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 10px;">{{ p.descripcion }}</p>
+                  <div style="font-size: 22px; font-weight: 800; color: var(--morado-primario); margin-bottom: 8px;">
+                    {{ p.precio_formateado }} <span style="font-size: 12px; font-weight: 500; color: var(--texto-secundario);">/ {{ p.periodicidad }}</span>
+                  </div>
+                  <div style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 14px;">
+                    Protege hasta <strong>{{ p.obras_protegidas }}</strong> obras · Monitorea <strong>{{ p.obras_monitoreo }}</strong> ({{ p.frecuencia_monitoreo }})
+                  </div>
+                  <button class="btn-secundario" style="width: 100%; font-size: 12px;" (click)="editarPlan(p)">Editar plan</button>
+                </div>
+              </div>
             </div>
-          </div>
 
-          <!-- DETALLE DE REVISIÓN DE APELACIÓN DEL MODERADOR (Página 61 de Figma) -->
-          <div *ngIf="seccionActual === 'moderacion_detalle' && casoModeracionActual">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-              <div>
-                <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">MODERACIÓN</p>
-                <h1 style="font-size: 30px; font-weight: 800; margin: 4px 0;">Revisión de apelación</h1>
-                <p style="font-size: 14px; color: var(--texto-secundario);">
-                  Valida la evidencia y registra tu decisión.
+            <!-- SUBTAB 3: EQUIPO DE MODERACIÓN Y PERMISOS (US-13) -->
+            <div *ngIf="tabAdmin === 'moderadores'">
+              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                <p style="font-size: 13px; color: var(--texto-secundario);">
+                  Asigna qué módulos operativos puede ejecutar cada moderador de AegisArt.
                 </p>
-              </div>
-              <button class="btn-secundario" (click)="cambiarSeccion('moderacion')">← Volver a moderación</button>
-            </div>
-
-            <div class="tarjeta-blanca" style="max-width: 780px;">
-              <h3 style="font-size: 17px; font-weight: 700; margin-bottom: 6px;">
-                Evidencia de la apelación ({{ casoModeracionActual.codigo_caso }} · {{ casoModeracionActual.obra_titulo }})
-              </h3>
-              <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 16px;">
-                El artista indica que la publicación no cuenta con su autorización.
-              </p>
-
-              <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 20px;">
-                <span class="badge" [ngClass]="casoModeracionActual.marca_invisible_detectada ? 'badge-protegida' : 'badge-monitoreo'">
-                  {{ casoModeracionActual.marca_invisible_detectada ? 'Marca invisible detectada' : 'Sin marca invisible DCT/DWT' }}
-                </span>
-                <span class="badge badge-alerta">Similitud {{ casoModeracionActual.similitud }}%</span>
-                <span class="badge badge-monitoreo">Registro previo: {{ casoModeracionActual.fecha_registro_previo }}</span>
+                <button class="btn-primario" (click)="abrirModalNuevoModerador()">+ Nuevo moderador</button>
               </div>
 
-              <div class="grupo-campo">
-                <label>Comentarios del moderador</label>
-                <textarea class="textarea-aegis" rows="4" [(ngModel)]="comentarioModeradorInput"
-                          placeholder="Explica el motivo de tu decisión..."></textarea>
-              </div>
+              <div style="display: flex; flex-direction: column; gap: 14px;">
+                <div *ngFor="let mod of moderadoresLista" class="tarjeta-blanca">
+                  <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 12px;">
+                    <div>
+                      <strong style="font-size: 16px;">{{ mod.nombre_apellido }}</strong>
+                      <div style="font-size: 12px; color: var(--texto-secundario);">
+                        {{ mod.correo }} · DNI {{ mod.dni }} · Registrado {{ mod.fecha_registro }}
+                      </div>
+                    </div>
+                    <label style="display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; cursor: pointer;">
+                      <input type="checkbox" [(ngModel)]="mod.activo">
+                      Cuenta {{ mod.activo ? 'Activa' : 'Suspendida' }}
+                    </label>
+                  </div>
 
-              <div style="display: flex; gap: 12px; margin: 18px 0;">
-                <button class="btn-primario" (click)="enviarDecisionApelacion('Aceptada')">Aceptar apelación</button>
-                <button class="btn-secundario" (click)="enviarDecisionApelacion('Rechazada')">Rechazar apelación</button>
-              </div>
+                  <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; font-size: 12px;">
+                    <label style="padding: 10px; background: var(--bg-soft); border: 1px solid var(--borde-gris); border-radius: 10px; display: flex; align-items: center; gap: 7px; cursor: pointer;">
+                      <input type="checkbox" [(ngModel)]="mod.permisos.puede_revisar_sospechosas">
+                      Revisar obras detectadas
+                    </label>
+                    <label style="padding: 10px; background: var(--bg-soft); border: 1px solid var(--borde-gris); border-radius: 10px; display: flex; align-items: center; gap: 7px; cursor: pointer;">
+                      <input type="checkbox" [(ngModel)]="mod.permisos.puede_gestionar_reportes">
+                      Resolver reclamos de plagio
+                    </label>
+                    <label style="padding: 10px; background: var(--bg-soft); border: 1px solid var(--borde-gris); border-radius: 10px; display: flex; align-items: center; gap: 7px; cursor: pointer;">
+                      <input type="checkbox" [(ngModel)]="mod.permisos.puede_resolver_apelaciones">
+                      Resolver apelaciones
+                    </label>
+                    <label style="padding: 10px; background: var(--bg-soft); border: 1px solid var(--borde-gris); border-radius: 10px; display: flex; align-items: center; gap: 7px; cursor: pointer;">
+                      <input type="checkbox" [(ngModel)]="mod.permisos.puede_ver_metricas_ia">
+                      Ver métricas del motor IA
+                    </label>
+                  </div>
 
-              <div style="background: #f9f8fc; padding: 12px 16px; border-radius: 10px; font-size: 12px; color: var(--texto-secundario);">
-                <strong>Estado del caso:</strong> La decisión actualizará el caso como resuelto en PostgreSQL.
+                  <button class="btn-primario" style="padding: 8px 16px; font-size: 12px;" (click)="guardarPermisosModerador(mod)">
+                    Guardar permisos
+                  </button>
+                </div>
               </div>
             </div>
           </div>
 
         </main>
 
-        <!-- Pie de página consistente con Figma -->
         <footer class="pie-vista">
-          <span>Hecho para artistas. Diseñado para proteger.</span>
-          <span>AegisArt © 2026 · Sistema Funcional Sprint 1 y 2</span>
+          <span>© 2026 AegisArt · Protección Preventiva y Certificación Digital</span>
+          <span>Blockchain EVM · Blindaje DCT/DWT · CLIP ViT-B/32</span>
         </footer>
       </div>
     </div>
+
+    <!-- ================= MODALES REUTILIZABLES ================= -->
+
+    <!-- Modal 1: Reportar plagio / Reclamar autoría (US-14) -->
+    <div *ngIf="obraAReportar" class="modal-fondo" (click)="obraAReportar = null">
+      <div class="modal-caja" (click)="$event.stopPropagation()">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+          <h2 style="font-size: 18px; font-weight: 800;">Reclamar autoría previa</h2>
+          <button class="btn-secundario" style="padding: 6px 12px;" (click)="obraAReportar = null">✕</button>
+        </div>
+        <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 14px;">
+          Reportando: <strong>{{ obraAReportar.titulo }}</strong> ({{ obraAReportar.codigo_obra }}) · Publicada por {{ obraAReportar.autor }}
+        </p>
+
+        <div class="grupo-campo">
+          <label>Motivo del reporte</label>
+          <select class="select-aegis" [(ngModel)]="formReportePlagio.motivo">
+            <option value="Uso no autorizado de mi obra previa">Uso no autorizado de mi obra previa</option>
+            <option value="Copia directa con recortes o filtros">Copia directa con recortes o filtros</option>
+            <option value="Suplantación de identidad artística">Suplantación de identidad artística</option>
+          </select>
+        </div>
+        <div class="grupo-campo">
+          <label>Descripción de tu evidencia (mínimo 15 caracteres)</label>
+          <textarea class="textarea-aegis" rows="3" [(ngModel)]="formReportePlagio.descripcion" placeholder="Explica cuándo creaste el archivo original, bocetos o dónde se publicó previamente..."></textarea>
+        </div>
+        <div class="grupo-campo">
+          <label>URL de respaldo externo (opcional)</label>
+          <input type="text" class="input-aegis" [(ngModel)]="formReportePlagio.url_evidencia" placeholder="https://behance.net/mi-proceso-original">
+        </div>
+        <div class="grupo-campo">
+          <label>Archivo original o boceto de prueba (opcional, recomienda PNG/JPG)</label>
+          <input type="file" class="input-aegis" accept=".png,.jpg,.jpeg,.webp" (change)="alSeleccionarArchivoPruebaReporte($event)">
+        </div>
+
+        <div *ngIf="errorReportePlagio" style="color: var(--rojo-error); font-size: 12px; margin-bottom: 10px;">
+          {{ errorReportePlagio }}
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px;">
+          <button class="btn-secundario" (click)="obraAReportar = null">Cancelar</button>
+          <button class="btn-primario" [disabled]="enviandoReportePlagio" (click)="enviarReportePlagio()">
+            {{ enviandoReportePlagio ? 'Enviando...' : 'Enviar reclamo a moderación' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 2: Inspección lado a lado en Moderación -->
+    <div *ngIf="obraSospechosaInspeccion" class="modal-fondo" (click)="obraSospechosaInspeccion = null">
+      <div class="modal-caja" (click)="$event.stopPropagation()">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+          <h2 style="font-size: 18px; font-weight: 800;">Comparativa visual para moderación</h2>
+          <button class="btn-secundario" style="padding: 6px 12px;" (click)="obraSospechosaInspeccion = null">✕</button>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px;">
+          <div style="padding: 10px; background: var(--bg-soft); border-radius: 10px;">
+            <div style="font-size: 11px; font-weight: 700; margin-bottom: 6px;">Nueva publicación ({{ obraSospechosaInspeccion.autor }})</div>
+            <img [src]="obraSospechosaInspeccion.url_imagen" alt="Sospechosa" style="width: 100%; max-height: 220px; object-fit: contain; border-radius: 8px;">
+          </div>
+          <div *ngIf="obraSospechosaInspeccion.obra_similar_referencia" style="padding: 10px; background: var(--bg-soft); border-radius: 10px;">
+            <div style="font-size: 11px; font-weight: 700; margin-bottom: 6px; color: var(--morado-primario);">
+              Obra previa similar ({{ obraSospechosaInspeccion.obra_similar_referencia.similitud }}%)
+            </div>
+            <img [src]="obraSospechosaInspeccion.obra_similar_referencia.url_imagen" alt="Referencia" style="width: 100%; max-height: 220px; object-fit: contain; border-radius: 8px;">
+            <div style="font-size: 11px; color: var(--texto-secundario); margin-top: 6px;">
+              "{{ obraSospechosaInspeccion.obra_similar_referencia.titulo }}" — {{ obraSospechosaInspeccion.obra_similar_referencia.autor }}
+            </div>
+          </div>
+        </div>
+        <p style="font-size: 12px; color: var(--texto-secundario);">{{ obraSospechosaInspeccion.motivo_sospecha }}</p>
+      </div>
+    </div>
+
+    <!-- Modal 3: Crear / Editar Plan (US-06) -->
+    <div *ngIf="mostrarModalPlan" class="modal-fondo" (click)="mostrarModalPlan = false">
+      <div class="modal-caja" (click)="$event.stopPropagation()">
+        <h2 style="font-size: 18px; font-weight: 800; margin-bottom: 14px;">
+          {{ planEditandoId ? 'Editar plan de suscripción' : 'Crear nuevo plan' }}
+        </h2>
+        <div class="grupo-campo">
+          <label>Nombre del plan</label>
+          <input type="text" class="input-aegis" [(ngModel)]="formPlan.nombre" maxlength="40">
+        </div>
+        <div class="grupo-campo">
+          <label>Descripción</label>
+          <input type="text" class="input-aegis" [(ngModel)]="formPlan.descripcion" maxlength="200">
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+          <div class="grupo-campo">
+            <label>Precio (S/)</label>
+            <input type="number" class="input-aegis" [(ngModel)]="formPlan.precio" min="0" step="0.1">
+          </div>
+          <div class="grupo-campo">
+            <label>Periodicidad</label>
+            <select class="select-aegis" [(ngModel)]="formPlan.periodicidad">
+              <option value="Semanal">Semanal</option>
+              <option value="Mensual">Mensual</option>
+              <option value="Anual">Anual</option>
+            </select>
+          </div>
+          <div class="grupo-campo">
+            <label>Estado</label>
+            <select class="select-aegis" [(ngModel)]="formPlan.estado">
+              <option value="Activo">Activo</option>
+              <option value="Inactivo">Inactivo</option>
+            </select>
+          </div>
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px;">
+          <div class="grupo-campo">
+            <label>Obras protegidas</label>
+            <input type="number" class="input-aegis" [(ngModel)]="formPlan.obras_protegidas" min="1">
+          </div>
+          <div class="grupo-campo">
+            <label>Obras en monitoreo</label>
+            <input type="number" class="input-aegis" [(ngModel)]="formPlan.obras_monitoreo" min="1">
+          </div>
+          <div class="grupo-campo">
+            <label>Frecuencia</label>
+            <select class="select-aegis" [(ngModel)]="formPlan.frecuencia_monitoreo">
+              <option value="Semanal">Semanal</option>
+              <option value="Diaria">Diaria</option>
+            </select>
+          </div>
+        </div>
+        <div *ngIf="errorModalPlan" style="color: var(--rojo-error); font-size: 12px; margin-bottom: 10px;">
+          {{ errorModalPlan }}
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px;">
+          <button class="btn-secundario" (click)="mostrarModalPlan = false">Cancelar</button>
+          <button class="btn-primario" (click)="guardarPlan()">Guardar plan</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 4: Nuevo Moderador (US-13) -->
+    <div *ngIf="mostrarModalModerador" class="modal-fondo" (click)="mostrarModalModerador = false">
+      <div class="modal-caja" (click)="$event.stopPropagation()">
+        <h2 style="font-size: 18px; font-weight: 800; margin-bottom: 14px;">Registrar nueva cuenta de moderación</h2>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 12px;">
+          <div class="grupo-campo">
+            <label>Nombre completo</label>
+            <input type="text" class="input-aegis" [(ngModel)]="formNuevoMod.nombre_apellido" placeholder="Nombre y apellido">
+          </div>
+          <div class="grupo-campo">
+            <label>DNI (8 dígitos)</label>
+            <input type="text" class="input-aegis" [(ngModel)]="formNuevoMod.dni" maxlength="8" placeholder="70123456">
+          </div>
+          <div class="grupo-campo">
+            <label>Correo corporativo</label>
+            <input type="email" class="input-aegis" [(ngModel)]="formNuevoMod.correo" placeholder="nombre@aegisart.pe">
+          </div>
+          <div class="grupo-campo">
+            <label>Celular</label>
+            <input type="text" class="input-aegis" [(ngModel)]="formNuevoMod.celular" placeholder="+51 9XXXXXXXX">
+          </div>
+        </div>
+        <div class="grupo-campo">
+          <label>Contraseña inicial (mínimo 8 caracteres)</label>
+          <input type="password" class="input-aegis" [(ngModel)]="formNuevoMod.contrasena" placeholder="••••••••">
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 12px; font-size: 12px;">
+          <label style="display: flex; align-items: center; gap: 6px;"><input type="checkbox" [(ngModel)]="formNuevoMod.permisos.puede_revisar_sospechosas"> Revisar obras detectadas</label>
+          <label style="display: flex; align-items: center; gap: 6px;"><input type="checkbox" [(ngModel)]="formNuevoMod.permisos.puede_gestionar_reportes"> Resolver reclamos de plagio</label>
+          <label style="display: flex; align-items: center; gap: 6px;"><input type="checkbox" [(ngModel)]="formNuevoMod.permisos.puede_resolver_apelaciones"> Resolver apelaciones</label>
+          <label style="display: flex; align-items: center; gap: 6px;"><input type="checkbox" [(ngModel)]="formNuevoMod.permisos.puede_ver_metricas_ia"> Ver métricas del motor IA</label>
+        </div>
+        <div *ngIf="errorNuevoMod" style="color: var(--rojo-error); font-size: 12px; margin-bottom: 10px;">
+          {{ errorNuevoMod }}
+        </div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px;">
+          <button class="btn-secundario" (click)="mostrarModalModerador = false">Cancelar</button>
+          <button class="btn-primario" (click)="crearModeradorUI()">Crear moderador</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 5: Cambiar Plan (Artista US-06) -->
+    <div *ngIf="mostrarModalCambiarPlan" class="modal-fondo" (click)="mostrarModalCambiarPlan = false">
+      <div class="modal-caja" (click)="$event.stopPropagation()">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+          <h2 style="font-size: 18px; font-weight: 800;">Selecciona tu plan</h2>
+          <button class="btn-secundario" style="padding: 6px 12px;" (click)="mostrarModalCambiarPlan = false">✕</button>
+        </div>
+        <div *ngFor="let pl of planesDisponiblesModal"
+             style="display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 14px; border: 1px solid var(--borde-gris); border-radius: 12px; margin-bottom: 10px;">
+          <div>
+            <strong>{{ pl.nombre }}</strong> · {{ pl.precio_formateado }} / {{ pl.periodicidad }}
+            <div style="font-size: 12px; color: var(--texto-secundario);">
+              {{ pl.obras_protegidas }} obras protegidas · {{ pl.obras_monitoreo }} en monitoreo ({{ pl.frecuencia_monitoreo }})
+            </div>
+          </div>
+          <button class="btn-primario" style="padding: 8px 14px; font-size: 12px;"
+                  [disabled]="perfil?.nombre_plan === pl.nombre"
+                  (click)="confirmarCambioSuscripcion(pl.id)">
+            {{ perfil?.nombre_plan === pl.nombre ? 'Actual' : 'Elegir' }}
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 6: Actualizar Método de Pago -->
+    <div *ngIf="mostrarModalPago" class="modal-fondo" (click)="mostrarModalPago = false">
+      <div class="modal-caja" style="max-width: 460px;" (click)="$event.stopPropagation()">
+        <h2 style="font-size: 18px; font-weight: 800; margin-bottom: 14px;">Actualizar método de pago</h2>
+        <div class="grupo-campo">
+          <label>Titular de la tarjeta</label>
+          <input type="text" class="input-aegis" [(ngModel)]="formPago.titular">
+        </div>
+        <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+          <div class="grupo-campo">
+            <label>Últimos 4 dígitos</label>
+            <input type="text" class="input-aegis" [(ngModel)]="formPago.ultimos_4" maxlength="4" placeholder="4821">
+          </div>
+          <div class="grupo-campo">
+            <label>Vencimiento (MM/AA)</label>
+            <input type="text" class="input-aegis" [(ngModel)]="formPago.vencimiento" maxlength="5" placeholder="10/28">
+          </div>
+        </div>
+        <div *ngIf="errorPago" style="color: var(--rojo-error); font-size: 12px; margin-bottom: 10px;">{{ errorPago }}</div>
+        <div style="display: flex; justify-content: flex-end; gap: 10px;">
+          <button class="btn-secundario" (click)="mostrarModalPago = false">Cancelar</button>
+          <button class="btn-primario" (click)="guardarMetodoPago()">Guardar tarjeta</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal 7: Vista previa correo recibido (US-18) -->
+    <div *ngIf="correoSeleccionado" class="modal-fondo" (click)="correoSeleccionado = null">
+      <div class="modal-caja" (click)="$event.stopPropagation()">
+        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+          <h2 style="font-size: 17px; font-weight: 800;">{{ correoSeleccionado.asunto }}</h2>
+          <button class="btn-secundario" style="padding: 6px 12px;" (click)="correoSeleccionado = null">✕</button>
+        </div>
+        <p style="font-size: 12px; color: var(--texto-secundario); margin-bottom: 14px;">
+          Para: {{ correoSeleccionado.destinatario_correo }} · {{ correoSeleccionado.fecha_envio }} · {{ correoSeleccionado.estado_envio }}
+        </p>
+        <div style="padding: 16px; background: var(--bg-soft); border-radius: 12px; font-size: 13px; line-height: 1.6;">
+          {{ correoSeleccionado.cuerpo_resumen }}
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast de retroalimentación no bloqueante -->
+    <div *ngIf="toastMensaje" class="toast-flotante" [ngClass]="toastTipo === 'error' ? 'toast-error' : 'toast-exito'">
+      <span>{{ toastMensaje }}</span>
+      <a (click)="toastMensaje = ''" style="cursor: pointer; font-weight: 800;">✕</a>
+    </div>
   `
 })
-export class EspacioArtistaComponent implements OnInit {
-  seccionActual:
-    | 'inicio'
-    | 'mis_obras'
-    | 'proteger'
-    | 'procesando'
-    | 'detalle_obra'
-    | 'monitoreo'
-    | 'coincidencias'
-    | 'revision_coincidencia'
-    | 'certificados'
-    | 'reportes'
-    | 'suscripciones'
-    | 'admin_planes'
-    | 'configuracion'
-    | 'moderacion'
-    | 'moderacion_detalle' = 'inicio';
-
-  modoRolVista: 'artista' | 'moderador' | 'dueno' = 'artista';
-  mostrarPanelNotificaciones = false;
-
+export class EspacioArtistaComponent implements OnInit, OnDestroy {
+  vistaActual: VistaEspacio = 'inicio';
+  temaActual: 'claro' | 'oscuro' = 'claro';
   perfil: any = null;
   resumenInicio: any = null;
-  listaObras: any[] = [];
-  catalogoInspiracion: any[] = [];
-  busquedaObras = '';
-  filtroEstadoObras = 'Todas';
+  panelNotifAbierto = false;
 
-  // Variables para US-02, US-03, US-08 (Proteger obra)
-  archivoSeleccionado: File | null = null;
-  archivoInvalidoNombre = '';
-  tamanoArchivoMb = 0;
-  vistaPreviaUrl = '';
-  errorCargaObra = '';
-  intentoEnvioSinArchivo = false;
-  intentoEnvioSinTitulo = false;
-  formObra = {
-    titulo: '',
-    descripcion: '',
-    nivel_proteccion: 'Equilibrada',
-    es_inspirada: false,
-    obra_inspirada_id: null as number | null
-  };
+  // Toast no bloqueante
+  toastMensaje = '';
+  toastTipo: 'exito' | 'error' = 'exito';
+  private timerToast: any = null;
 
-  pasosProteccion = [
-    'Archivo verificado',
-    'Huella digital generada',
-    'Marca invisible integrada',
-    'Registro de autoría',
-    'Monitoreo preparado'
+  // Subir Obra
+  nivelesProteccion = [
+    { id: 'Ligera', nombre: 'Ligera', desc: 'Huella digital SHA-256, marca invisible DCT/DWT y Blockchain' },
+    { id: 'Equilibrada', nombre: 'Equilibrada (recomendada)', desc: 'Defensa adversarial anti-IA balanceada sin alterar el trazo' },
+    { id: 'Maxima', nombre: 'Máxima', desc: 'Mayor resistencia frecuencial y vigilancia prioritaria' }
   ];
-  pasoActualAnimacion = 4;
-  simularDemoraProceso = false;
-  arrastrandoArchivo = false;
-  resultadoProteccionIa: any = null;
-  obraRecienCreadaId: number | null = null;
-  obraActualDetalle: any = null;
+  formObra = { titulo: '', descripcion: '', nivel_proteccion: 'Equilibrada', es_inspirada: false, obra_inspirada_id: '' };
+  archivoSeleccionado: File | null = null;
+  previewUrlObra: string | null = null;
+  errorSubida = '';
+  catalogoInspiracion: any[] = [];
+  pasosProceso = [
+    'Verificando formato e integridad del archivo',
+    'Aplicando protección adversarial anti-IA y marca invisible DCT/DWT',
+    'Extrayendo huellas pHash y embeddings CLIP (512-d)',
+    'Registrando certificado en Smart Contract Blockchain'
+  ];
+  pasoActual = 0;
+  demoraExtendida = false;
+  private timerDemora: any = null;
+  resultadoSubida: any = null;
 
-  // Variables para US-05 y US-11 (Monitoreo por URL y Coincidencias)
+  // Mis Obras y Detalle
+  obrasLista: any[] = [];
+  buscarObraTxt = '';
+  filtroEstadoObra = 'Todas';
+  obraDetalle: any = null;
+
+  // Monitoreo y Coincidencias
   estadoMonitoreo: any = null;
-  urlTemporalInput = '';
-  obraIdParaEscanear: number | null = null;
+  modoMonitoreo: 'url' | 'archivo' = 'url';
+  urlEscaneoTemporal = '';
+  obraObjetivoEscaneo = '';
+  archivoSospechosoMonitoreo: File | null = null;
+  plataformaArchivoSospechoso = 'Instagram';
   escaneandoUrl = false;
-  resultadoEscaneoUrl: any = null;
-  errorEscaneoUrl = '';
+  resultadoEscaneo: any = null;
+  coincidenciasLista: any[] = [];
+  filtroCoincidencia = 'Todas';
+  filtroObraCoinc = '';
+  ordenCoincidencia = 'similitud_desc';
+  coincidenciaDetalle: any = null;
 
-  listaCoincidencias: any[] = [];
-  filtroCoincidencias = 'Todas';
-  coincidenciaActual: any = null;
+  // Explorar y reclamar autoría (US-14)
+  tabExplorar: 'catalogo' | 'mis_reportes' = 'catalogo';
+  buscarCatalogoTxt = '';
+  catalogoExplorar: any[] = [];
+  similaresCatalogo: any = null;
+  misReportesPlagio: any[] = [];
+  obraAReportar: any = null;
+  formReportePlagio = { motivo: 'Uso no autorizado de mi obra previa', descripcion: '', url_evidencia: '' };
+  archivoPruebaReporte: File | null = null;
+  errorReportePlagio = '';
+  enviandoReportePlagio = false;
 
-  // Variables para US-06 y US-12 (Planes de Suscripción y Métricas Dueño)
-  modoAdminPlan: 'listado' | 'formulario' | 'exito' = 'listado';
-  listaPlanes: any[] = [];
-  metricasDueno: any = null;
-  filtroPlanes = {
-    buscar: '',
-    estado: 'Todos los estados',
-    periodicidad: 'Todas las periodicidades'
-  };
+  // Planes, Pagos y Dueño
+  tabAdmin: 'metricas' | 'planes' | 'moderadores' = 'metricas';
+  planesLista: any[] = [];
+  planesDisponiblesModal: any[] = [];
+  filtroBuscarPlan = '';
+  filtroEstadoPlan = 'Todos los estados';
+  filtroPeriodPlan = 'Todas las periodicidades';
+  mostrarModalPlan = false;
   planEditandoId: number | null = null;
-  intentoGuardarPlan = false;
-  errorFormularioPlan = '';
-  planRecienGuardado: any = null;
-  formPlan = {
-    nombre: '',
-    descripcion: '',
-    precio: 39.90,
-    moneda: 'PEN',
-    periodicidad: 'Mensual',
-    obras_protegidas: 50,
-    obras_monitoreo: 25,
-    frecuencia_monitoreo: 'Diaria',
-    estado: 'Activo'
+  formPlan: any = {
+    nombre: '', descripcion: '', precio: 0, moneda: 'PEN', periodicidad: 'Mensual',
+    obras_protegidas: 50, obras_monitoreo: 25, frecuencia_monitoreo: 'Diaria', estado: 'Activo'
   };
+  errorModalPlan = '';
+  mostrarModalCambiarPlan = false;
+  mostrarModalPago = false;
+  formPago = { titular: '', ultimos_4: '', vencimiento: '' };
+  errorPago = '';
+  misPagos: any[] = [];
 
-  // Variables para US-07 (Perfil) y US-09/US-10 (Moderación)
-  formPerfil = {
-    nombre_apellido: '',
-    correo: '',
-    especialidad: '',
-    nueva_contrasena: ''
-  };
-  mensajePerfilGuardado = '';
-
+  // Moderación y Equipo (US-10, US-13, US-15)
+  tabModeracion: 'sospechosas' | 'reportes' | 'apelaciones' = 'sospechosas';
   datosModeracion: any = null;
-  casoModeracionActual: any = null;
-  comentarioModeradorInput = '';
-  mensajeModeracion = '';
+  metricasIa: any = null;
+  metricasDueno: any = null;
+  obraSospechosaInspeccion: any = null;
+  moderadoresLista: any[] = [];
+  mostrarModalModerador = false;
+  formNuevoMod: any = {
+    nombre_apellido: '', dni: '', correo: '', celular: '+51 ', contrasena: '', activo: true,
+    permisos: {
+      puede_revisar_sospechosas: true,
+      puede_resolver_apelaciones: true,
+      puede_ver_metricas_ia: false,
+      puede_gestionar_reportes: true
+    }
+  };
+  errorNuevoMod = '';
 
-  constructor(private api: ApiService, private router: Router) {}
+  // Ayuda (US-16)
+  articulosAyuda: any[] = [];
+  categoriasAyuda = ['Todas', 'Primeros pasos', 'Protección y Blockchain', 'Monitoreo y Plagio', 'Cuenta y Planes'];
+  categoriaAyudaActiva = 'Todas';
+  busquedaAyuda = '';
+  articuloExpandidoId: string | null = 'que-es-aegisart';
+  formConsultaAyuda = { asunto: '', mensaje: '' };
+  errorConsultaAyuda = '';
+
+  // Configuración y Correos (US-18 / US-19)
+  formPerfil = { nombre_apellido: '', correo: '', especialidad: 'Artista digital', nueva_contrasena: '' };
+  errorPerfil = '';
+  correosRecibidos: any[] = [];
+  correoSeleccionado: any = null;
+
+  constructor(public api: ApiService, private router: Router) {}
 
   ngOnInit(): void {
-    this.cargarDatosIniciales();
+    const token = localStorage.getItem('token_aegisart');
+    if (!token) {
+      this.router.navigate(['/']);
+      return;
+    }
+    this.temaActual = this.api.obtenerTemaLocal();
+    this.api.aplicarTema(this.temaActual);
+    this.cargarPerfilYResumen();
+    this.cargarObras();
+    this.cargarCoincidencias();
   }
 
-  metricasIaApf3: any = null;
+  ngOnDestroy(): void {
+    if (this.timerDemora) clearTimeout(this.timerDemora);
+    if (this.timerToast) clearTimeout(this.timerToast);
+  }
 
-  cargarDatosIniciales(): void {
+  MathMax(a: number, b: number): number { return Math.max(a, b); }
+  MathMin(a: number, b: number): number { return Math.min(a, b); }
+
+  mostrarToast(mensaje: string, tipo: 'exito' | 'error' = 'exito'): void {
+    this.toastMensaje = mensaje;
+    this.toastTipo = tipo;
+    if (this.timerToast) clearTimeout(this.timerToast);
+    this.timerToast = setTimeout(() => {
+      this.toastMensaje = '';
+    }, 4500);
+  }
+
+  private manejarErrorAuth(err: any): void {
+    if (err?.status === 401) {
+      this.api.cerrarSesion();
+      this.router.navigate(['/']);
+    }
+  }
+
+  cargarPerfilYResumen(): void {
     this.api.obtenerPerfil().subscribe({
       next: (p) => {
         this.perfil = p;
-        this.modoRolVista = p.rol || 'artista';
-        this.formPerfil.nombre_apellido = p.nombre_apellido;
-        this.formPerfil.correo = p.correo;
-        this.formPerfil.especialidad = p.especialidad;
-
-        if (p.rol === 'dueno') {
-          // El Dueño entra directo a Gestión de Planes (US-06) y Métricas (US-12)
-          this.abrirGestionPlanesAdmin();
-        } else if (p.rol === 'moderador') {
-          // El Moderador entra directo al Espacio de Moderación (US-09 y US-10)
-          this.cambiarSeccion('moderacion');
-        } else {
-          // El Artista carga su espacio creativo
-          this.api.obtenerResumenInicio().subscribe((res) => (this.resumenInicio = res));
-          this.cargarObras();
-          this.cargarCoincidencias();
-          this.api.obtenerEstadoMonitoreo().subscribe((est) => (this.estadoMonitoreo = est));
-        }
-      }
+        this.temaActual = this.api.aplicarTema(p.tema_preferido || 'claro');
+        this.formPerfil = {
+          nombre_apellido: p.nombre_apellido,
+          correo: p.correo,
+          especialidad: p.especialidad,
+          nueva_contrasena: ''
+        };
+      },
+      error: (err) => this.manejarErrorAuth(err)
+    });
+    this.api.obtenerResumenInicio().subscribe({
+      next: (r) => this.resumenInicio = r,
+      error: (err) => this.manejarErrorAuth(err)
     });
   }
 
-  cambiarSeccion(nueva: any): void {
-    if (nueva === 'moderacion' && this.perfil?.rol !== 'moderador') return;
-    if (nueva === 'admin_planes' && this.perfil?.rol !== 'dueno') return;
-
-    this.seccionActual = nueva;
-    this.mostrarPanelNotificaciones = false;
-
-    if (nueva === 'inicio') {
-      this.api.obtenerResumenInicio().subscribe((r) => (this.resumenInicio = r));
-    } else if (nueva === 'mis_obras') {
+  navegar(vista: VistaEspacio): void {
+    this.vistaActual = vista;
+    this.panelNotifAbierto = false;
+    if (vista === 'inicio') this.cargarPerfilYResumen();
+    if (vista === 'subir_obra') {
+      this.errorSubida = '';
+      this.api.listarCatalogoInspiracion().subscribe({ next: (cat) => this.catalogoInspiracion = cat });
+    }
+    if (vista === 'mis_obras' || vista === 'certificados') this.cargarObras();
+    if (vista === 'monitoreo') {
       this.cargarObras();
-    } else if (nueva === 'monitoreo') {
-      this.api.obtenerEstadoMonitoreo().subscribe((e) => (this.estadoMonitoreo = e));
-    } else if (nueva === 'coincidencias') {
+      this.api.obtenerEstadoMonitoreo().subscribe({ next: (e) => this.estadoMonitoreo = e });
+    }
+    if (vista === 'coincidencias' || vista === 'reportes') {
+      this.cargarObras();
       this.cargarCoincidencias();
-    } else if (nueva === 'certificados' && !this.obraActualDetalle && this.listaObras.length > 0) {
-      this.abrirCertificadoDeObra(this.listaObras[0].id);
-    } else if (nueva === 'reportes' && !this.coincidenciaActual && this.listaCoincidencias.length > 0) {
-      this.api.obtenerDetalleCoincidencia(this.listaCoincidencias[0].id).subscribe((d) => (this.coincidenciaActual = d));
-    } else if (nueva === 'moderacion') {
-      this.modoRolVista = 'moderador';
-      this.api.obtenerCasosModeracion().subscribe((m) => (this.datosModeracion = m));
-      this.api.obtenerMetricasIaApf3().subscribe((m) => (this.metricasIaApf3 = m));
+    }
+    if (vista === 'explorar_reclamar') {
+      this.cargarCatalogoExplorar();
+      this.cargarMisReportesPlagio();
+    }
+    if (vista === 'suscripciones') {
+      this.api.listarMisPagos().subscribe({ next: (pgs) => this.misPagos = pgs });
+    }
+    if (vista === 'ayuda') this.cargarAyuda();
+    if (vista === 'configuracion') {
+      this.cargarPerfilYResumen();
+      this.api.listarCorreosRecibidos().subscribe({ next: (m) => this.correosRecibidos = m });
+    }
+    if (vista === 'moderacion') this.cargarModeracion();
+    if (vista === 'admin_planes') {
+      this.cargarAdmin();
+      this.cargarPlanes();
+      if (this.tabAdmin === 'moderadores') this.cargarModeradores();
     }
   }
 
-  obtenerTituloBreadcrumb(): string {
-    const mapa: any = {
+  etiquetaRolSidebar(): string {
+    if (this.perfil?.rol === 'dueno') return 'Administración';
+    if (this.perfil?.rol === 'moderador') return 'Moderación';
+    return 'Plan ' + (this.perfil?.nombre_plan || 'Creador');
+  }
+
+  etiquetaRolHeader(): string {
+    if (this.perfil?.rol === 'dueno') return 'Dueña de Producto';
+    if (this.perfil?.rol === 'moderador') return 'Moderación';
+    return 'Artista';
+  }
+
+  nombreVistaLegible(): string {
+    const mapa: Record<VistaEspacio, string> = {
       inicio: 'Inicio',
+      subir_obra: 'Subir obra',
+      procesando: 'Protegiendo obra',
+      subida_exito: 'Certificado generado',
       mis_obras: 'Mis obras',
-      proteger: 'Proteger obra',
-      procesando: 'Proteger obra',
-      detalle_obra: 'Mis obras',
+      detalle_obra: 'Detalle técnico',
+      certificados: 'Certificados',
       monitoreo: 'Monitoreo',
       coincidencias: 'Coincidencias',
-      revision_coincidencia: 'Coincidencias',
-      certificados: 'Certificados',
-      reportes: 'Reportes',
-      suscripciones: 'Pagos y suscripciones',
-      admin_planes: 'Pagos y suscripciones / Gestión de planes',
+      comparar: 'Comparativa técnica',
+      explorar_reclamar: 'Explorar y reclamar autoría',
+      reportes: 'Reportes PDF',
+      suscripciones: 'Suscripción y pagos',
+      ayuda: 'Centro de ayuda',
       configuracion: 'Configuración',
       moderacion: 'Moderación',
-      moderacion_detalle: 'Moderación / Revisión de apelación'
+      admin_planes: 'Panel ejecutivo'
     };
-    return mapa[this.seccionActual] || 'Inicio';
+    return mapa[this.vistaActual] || 'Espacio creativo';
   }
 
-  // ================= FLUJO MIS OBRAS Y PROTEGER OBRA =================
-  cargarObras(): void {
-    this.api.listarObras(this.busquedaObras, this.filtroEstadoObras).subscribe({
-      next: (obras) => {
-        this.listaObras = obras;
-        if (!this.obraActualDetalle && obras.length > 0) {
-          this.api.obtenerDetalleObra(obras[0].id).subscribe((d) => (this.obraActualDetalle = d));
+  porcentajeCuota(): number {
+    const actual = this.perfil?.obras_protegidas_actuales || 0;
+    const lim = this.perfil?.limite_obras_plan || 50;
+    return Math.min(100, Math.round((actual / Math.max(lim, 1)) * 100));
+  }
+
+  claseBadgeEstadoObra(estado: string): string {
+    if (estado === 'Protegida') return 'badge-protegida';
+    if (estado === 'Monitoreando') return 'badge-monitoreo';
+    if (estado === 'Rechazada') return 'badge-error';
+    return 'badge-alerta';
+  }
+
+  // ============== TEMA CLARO / OSCURO ==============
+  alternarTemaRapido(): void {
+    const nuevo = this.temaActual === 'oscuro' ? 'claro' : 'oscuro';
+    this.seleccionarTema(nuevo);
+  }
+
+  seleccionarTema(nuevo: 'claro' | 'oscuro'): void {
+    this.temaActual = this.api.aplicarTema(nuevo);
+    this.api.actualizarPreferenciaTema(nuevo).subscribe({
+      next: () => this.mostrarToast(`Apariencia cambiada a modo ${nuevo}.`),
+      error: () => {}
+    });
+  }
+
+  // ============== NOTIFICACIONES ==============
+  marcarTodasLeidas(): void {
+    this.api.marcarTodasNotificacionesLeidas().subscribe({
+      next: () => {
+        if (this.resumenInicio) {
+          this.resumenInicio.notificaciones_no_leidas = 0;
+          (this.resumenInicio.notificaciones || []).forEach((n: any) => n.leida = true);
         }
       }
     });
   }
 
-  iniciarFlujoProteger(): void {
-    this.seccionActual = 'proteger';
-    this.limpiarArchivo();
-    this.formObra = {
-      titulo: '',
-      descripcion: '',
-      nivel_proteccion: 'Equilibrada',
-      es_inspirada: false,
-      obra_inspirada_id: null
-    };
-    this.intentoEnvioSinArchivo = false;
-    this.intentoEnvioSinTitulo = false;
-    this.api.listarCatalogoInspiracion().subscribe((cat) => (this.catalogoInspiracion = cat));
-  }
-
-  alArrastrarArchivo(event: DragEvent): void {
-    event.preventDefault();
-    event.stopPropagation();
-    this.arrastrandoArchivo = true;
-  }
-
-  alSoltarArchivo(event: DragEvent): void {
-    event.preventDefault();
-    event.stopPropagation();
-    this.arrastrandoArchivo = false;
-    const file = event.dataTransfer?.files?.[0];
-    if (file) {
-      this.procesarArchivoSeleccionado(file);
+  abrirNotificacion(n: any): void {
+    if (!n.leida) {
+      this.api.marcarNotificacionLeida(n.id).subscribe({
+        next: () => {
+          n.leida = true;
+          if (this.resumenInicio && this.resumenInicio.notificaciones_no_leidas > 0) {
+            this.resumenInicio.notificaciones_no_leidas -= 1;
+          }
+        }
+      });
+    }
+    this.panelNotifAbierto = false;
+    if (n.tipo === 'inspiracion_correo') {
+      this.navegar('configuracion');
+    } else if (n.tipo === 'reporte_plagio' || n.tipo === 'sospechosa') {
+      if (this.perfil?.rol === 'moderador' || this.perfil?.rol === 'dueno') {
+        this.tabModeracion = n.tipo === 'reporte_plagio' ? 'reportes' : 'sospechosas';
+        this.navegar('moderacion');
+      } else {
+        this.navegar('mis_obras');
+      }
+    } else {
+      this.navegar('coincidencias');
     }
   }
 
+  // ============== SUBIR OBRA ==============
   alSeleccionarArchivo(event: any): void {
+    this.errorSubida = '';
     const file: File = event.target.files?.[0];
-    if (file) {
-      this.procesarArchivoSeleccionado(file);
-    }
-  }
-
-  private procesarArchivoSeleccionado(file: File): void {
-    this.errorCargaObra = '';
-    this.archivoInvalidoNombre = '';
-    const ext = file.name.split('.').pop()?.toUpperCase() || '';
-
-    if (!['PNG', 'JPG', 'JPEG', 'WEBP'].includes(ext)) {
+    if (!file) return;
+    const ext = file.name.split('.').pop()?.toLowerCase() || '';
+    if (!['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
+      this.errorSubida = 'Formato no compatible. Usa únicamente PNG, JPG, JPEG o WEBP.';
       this.archivoSeleccionado = null;
-      this.archivoInvalidoNombre = file.name;
-      this.errorCargaObra = 'La obra no se ha cargado correctamente. Carga un archivo válido (JPG, PNG o WEBP) y completa la información obligatoria para continuar.';
+      this.previewUrlObra = null;
       return;
     }
-
-    this.tamanoArchivoMb = Number((file.size / (1024 * 1024)).toFixed(2)) || 0.1;
-    if (this.tamanoArchivoMb > 20) {
+    if (file.size > 20 * 1024 * 1024) {
+      this.errorSubida = 'El archivo excede el límite máximo permitido de 20 MB.';
       this.archivoSeleccionado = null;
-      this.archivoInvalidoNombre = file.name;
-      this.errorCargaObra = 'El archivo supera el límite máximo permitido de 20 MB.';
+      this.previewUrlObra = null;
       return;
     }
-
     this.archivoSeleccionado = file;
+    if (!this.formObra.titulo) {
+      this.formObra.titulo = file.name.replace(/\.[^/.]+$/, '').replace(/[_-]+/g, ' ');
+    }
     const reader = new FileReader();
-    reader.onload = (e: any) => (this.vistaPreviaUrl = e.target.result);
+    reader.onload = () => this.previewUrlObra = reader.result as string;
     reader.readAsDataURL(file);
   }
 
-  limpiarArchivo(): void {
-    this.archivoSeleccionado = null;
-    this.archivoInvalidoNombre = '';
-    this.vistaPreviaUrl = '';
-    this.errorCargaObra = '';
-    this.resultadoProteccionIa = null;
-  }
-
-  ejecutarProtegerYRegistrar(): void {
-    this.intentoEnvioSinArchivo = !this.archivoSeleccionado;
-    this.intentoEnvioSinTitulo = !this.formObra.titulo.trim();
-
-    if (this.intentoEnvioSinArchivo || this.intentoEnvioSinTitulo) {
-      this.errorCargaObra = 'Sube una imagen y completa el título para continuar.';
+  protegerYRegistrar(): void {
+    if (!this.archivoSeleccionado) {
+      this.errorSubida = 'Selecciona primero un archivo de imagen válido.';
+      return;
+    }
+    if (!this.formObra.titulo || this.formObra.titulo.trim().length < 2) {
+      this.errorSubida = 'Ingresa un título de al menos 2 caracteres para tu obra.';
       return;
     }
 
-    if (this.formObra.es_inspirada && !this.formObra.obra_inspirada_id) {
-      this.errorCargaObra = 'Selecciona una obra de referencia del catálogo para declarar inspiración (US-08).';
-      return;
-    }
+    this.errorSubida = '';
+    this.vistaActual = 'procesando';
+    this.pasoActual = 1;
+    this.demoraExtendida = false;
+    if (this.timerDemora) clearTimeout(this.timerDemora);
+    this.timerDemora = setTimeout(() => {
+      if (this.vistaActual === 'procesando' && !this.errorSubida) {
+        this.demoraExtendida = true;
+      }
+    }, 2500);
 
     const fd = new FormData();
     fd.append('titulo', this.formObra.titulo.trim());
     fd.append('descripcion', this.formObra.descripcion || '');
     fd.append('nivel_proteccion', this.formObra.nivel_proteccion);
     if (this.formObra.es_inspirada && this.formObra.obra_inspirada_id) {
-      fd.append('obra_inspirada_id', String(this.formObra.obra_inspirada_id));
+      fd.append('obra_inspirada_id', this.formObra.obra_inspirada_id);
     }
-    fd.append('archivo', this.archivoSeleccionado!);
+    fd.append('archivo', this.archivoSeleccionado);
 
-    this.seccionActual = 'procesando';
-    this.pasoActualAnimacion = 2;
-    this.obraRecienCreadaId = null;
-    this.resultadoProteccionIa = null;
+    setTimeout(() => { if (!this.errorSubida) this.pasoActual = 2; }, 350);
+    setTimeout(() => { if (!this.errorSubida) this.pasoActual = 3; }, 750);
 
     this.api.protegerYRegistrarObra(fd).subscribe({
       next: (resp) => {
-        this.pasoActualAnimacion = 5;
-        this.obraRecienCreadaId = resp.obra.id;
-        this.resultadoProteccionIa = resp.evaluacion_ia || resp.obra?.evaluacion_ia || null;
-        this.cargarDatosIniciales();
+        if (this.timerDemora) clearTimeout(this.timerDemora);
+        this.pasoActual = 4;
+        this.resultadoSubida = resp;
+        this.archivoSeleccionado = null;
+        this.previewUrlObra = null;
+        this.formObra = { titulo: '', descripcion: '', nivel_proteccion: 'Equilibrada', es_inspirada: false, obra_inspirada_id: '' };
+        this.cargarPerfilYResumen();
+        this.cargarObras();
+        this.vistaActual = 'subida_exito';
       },
       error: (err) => {
-        this.seccionActual = 'proteger';
-        this.errorCargaObra = err.error?.detail || 'Ocurrió un error al proteger la obra.';
+        if (this.timerDemora) clearTimeout(this.timerDemora);
+        this.errorSubida = err.error?.detail || 'No pudimos completar el blindaje. Inténtalo nuevamente.';
       }
     });
   }
 
-  abrirDetalleObra(obraId: number): void {
+  // ============== MIS OBRAS Y DETALLE ==============
+  cargarObras(): void {
+    this.api.listarObras(this.buscarObraTxt, this.filtroEstadoObra).subscribe({
+      next: (res) => this.obrasLista = res,
+      error: (err) => this.manejarErrorAuth(err)
+    });
+  }
+
+  verDetalleObra(obraId: number): void {
     this.api.obtenerDetalleObra(obraId).subscribe({
       next: (det) => {
-        this.obraActualDetalle = det;
-        this.seccionActual = 'detalle_obra';
+        this.obraDetalle = det;
+        this.vistaActual = 'detalle_obra';
+      },
+      error: (err) => this.mostrarToast(err.error?.detail || 'No se pudo cargar la obra.', 'error')
+    });
+  }
+
+  // ============== MONITOREO Y COINCIDENCIAS ==============
+  ejecutarEscaneoUrl(): void {
+    if (!this.urlEscaneoTemporal || this.urlEscaneoTemporal.trim().length < 5) {
+      this.mostrarToast('Ingresa una URL válida para analizar.', 'error');
+      return;
+    }
+    this.escaneandoUrl = true;
+    this.resultadoEscaneo = null;
+    const obraId = this.obraObjetivoEscaneo ? Number(this.obraObjetivoEscaneo) : null;
+    this.api.escanearUrlTemporal(this.urlEscaneoTemporal.trim(), obraId).subscribe({
+      next: (res) => {
+        this.escaneandoUrl = false;
+        this.resultadoEscaneo = res;
+        this.api.obtenerEstadoMonitoreo().subscribe({ next: (e) => this.estadoMonitoreo = e });
+        this.cargarCoincidencias();
+        this.cargarPerfilYResumen();
+      },
+      error: (err) => {
+        this.escaneandoUrl = false;
+        this.mostrarToast(err.error?.detail || 'No se pudo analizar la URL ingresada.', 'error');
       }
     });
   }
 
-  abrirCertificadoDeObra(obraId: number): void {
-    this.api.obtenerDetalleObra(obraId).subscribe({
-      next: (det) => (this.obraActualDetalle = det)
-    });
+  alSeleccionarArchivoSospechoso(event: any): void {
+    const f: File = event.target.files?.[0];
+    this.archivoSospechosoMonitoreo = f || null;
   }
 
-  async descargarObraProtegida(): Promise<void> {
-    const url = this.obraActualDetalle?.url_imagen;
-    if (!url) return;
-    const nombre = url.split('/').pop() || `${this.obraActualDetalle?.codigo_obra || 'obra'}_protegida.png`;
-    try {
-      const resp = await fetch(url);
-      if (!resp.ok) throw new Error('Error HTTP');
-      const blob = await resp.blob();
-      const objUrl = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = objUrl;
-      a.download = nombre;
-      a.click();
-      URL.revokeObjectURL(objUrl);
-    } catch {
-      window.open(url, '_blank');
-    }
-  }
-
-  // ================= FLUJO MONITOREO POR URL Y COINCIDENCIAS =================
-  ejecutarEscaneoUrl(): void {
-    if (!this.urlTemporalInput.trim()) return;
+  ejecutarEscaneoArchivo(): void {
+    if (!this.archivoSospechosoMonitoreo) return;
     this.escaneandoUrl = true;
-    this.resultadoEscaneoUrl = null;
-    this.errorEscaneoUrl = '';
+    this.resultadoEscaneo = null;
+    const fd = new FormData();
+    fd.append('plataforma', this.plataformaArchivoSospechoso);
+    if (this.obraObjetivoEscaneo) fd.append('obra_id', this.obraObjetivoEscaneo);
+    fd.append('archivo', this.archivoSospechosoMonitoreo);
 
-    this.api.escanearUrlTemporal(this.urlTemporalInput.trim(), this.obraIdParaEscanear).subscribe({
+    this.api.escanearArchivoSospechoso(fd).subscribe({
       next: (res) => {
         this.escaneandoUrl = false;
-        this.resultadoEscaneoUrl = res;
-        this.api.obtenerEstadoMonitoreo().subscribe((e) => (this.estadoMonitoreo = e));
+        this.resultadoEscaneo = res;
+        this.api.obtenerEstadoMonitoreo().subscribe({ next: (e) => this.estadoMonitoreo = e });
         this.cargarCoincidencias();
-        this.api.obtenerResumenInicio().subscribe((r) => (this.resumenInicio = r));
+        this.cargarPerfilYResumen();
       },
       error: (err) => {
         this.escaneandoUrl = false;
-        const det = err.error?.detail;
-        this.errorEscaneoUrl = typeof det === 'string'
-          ? det
-          : (Array.isArray(det) ? det.map((d: any) => d.msg).join(' · ') : 'No se pudo analizar la URL ingresada.');
+        this.mostrarToast(err.error?.detail || 'No se pudo procesar la imagen seleccionada.', 'error');
       }
     });
   }
 
   cargarCoincidencias(): void {
-    this.api.listarCoincidencias(this.filtroCoincidencias).subscribe({
-      next: (lista) => (this.listaCoincidencias = lista)
+    const obraId = this.filtroObraCoinc ? Number(this.filtroObraCoinc) : null;
+    this.api.listarCoincidencias(this.filtroCoincidencia, obraId, this.ordenCoincidencia).subscribe({
+      next: (res) => this.coincidenciasLista = res,
+      error: (err) => this.manejarErrorAuth(err)
     });
   }
 
-  abrirRevisionCoincidencia(coincidenciaId: number): void {
+  abrirComparacion(coincidenciaId: number): void {
     this.api.obtenerDetalleCoincidencia(coincidenciaId).subscribe({
       next: (det) => {
-        this.coincidenciaActual = det;
-        this.seccionActual = 'revision_coincidencia';
-      }
+        this.coincidenciaDetalle = det;
+        this.vistaActual = 'comparar';
+      },
+      error: (err) => this.mostrarToast(err.error?.detail || 'No se pudo abrir la comparativa.', 'error')
     });
   }
 
-  cambiarEstadoCaso(coincidenciaId: number, nuevoEstado: string): void {
-    this.api.actualizarEstadoCoincidencia(coincidenciaId, nuevoEstado).subscribe({
-      next: () => {
-        this.coincidenciaActual.estado_artista = nuevoEstado;
+  cambiarEstadoCoincidencia(id: number, estado: string): void {
+    this.api.actualizarEstadoCoincidencia(id, estado).subscribe({
+      next: (res) => {
+        this.mostrarToast(res.mensaje);
+        this.abrirComparacion(id);
         this.cargarCoincidencias();
-        alert(`Caso marcado como: ${nuevoEstado}`);
-      }
+      },
+      error: (err) => this.mostrarToast(err.error?.detail || 'No se pudo actualizar el estado.', 'error')
     });
   }
 
-  iniciarReclamoCaso(coincidenciaId: number): void {
-    this.api.actualizarEstadoCoincidencia(coincidenciaId, 'Reclamo').subscribe({
-      next: () => {
-        this.cambiarSeccion('reportes');
-      }
+  // ============== EXPLORAR Y RECLAMAR AUTORÍA (US-14) ==============
+  cargarCatalogoExplorar(): void {
+    this.api.explorarCatalogoPublico(this.buscarCatalogoTxt).subscribe({
+      next: (res) => this.catalogoExplorar = res
     });
   }
 
-  seleccionarCoincidenciaParaReporte(coincidenciaId: number): void {
-    if (!coincidenciaId) return;
-    this.api.obtenerDetalleCoincidencia(coincidenciaId).subscribe((d) => (this.coincidenciaActual = d));
+  cargarMisReportesPlagio(): void {
+    this.api.listarMisReportesPlagio().subscribe({
+      next: (res) => this.misReportesPlagio = res
+    });
   }
 
-  descargarReportePdf(): void {
-    const idCaso = this.coincidenciaActual?.id || 1;
-    window.open(this.api.obtenerUrlDescargaPdf(idCaso), '_blank');
+  buscarSimilaresPorArchivo(event: any): void {
+    const f: File = event.target.files?.[0];
+    if (!f) return;
+    const fd = new FormData();
+    fd.append('archivo', f);
+    this.api.buscarSimilaresEnCatalogo(fd).subscribe({
+      next: (res) => this.similaresCatalogo = res,
+      error: (err) => this.mostrarToast(err.error?.detail || 'No se pudo analizar el archivo.', 'error')
+    });
   }
 
-  prepararTakeDown(): void {
-    alert(
-      `Solicitud DMCA / Take-Down lista para enviar con el certificado ${
-        this.coincidenciaActual?.codigo_certificado || 'AEG-2026-0024'
-      } y transacción Blockchain verificada.`
-    );
+  abrirModalReportePlagio(obra: any): void {
+    this.obraAReportar = obra;
+    this.errorReportePlagio = '';
+    this.archivoPruebaReporte = null;
+    this.formReportePlagio = { motivo: 'Uso no autorizado de mi obra previa', descripcion: '', url_evidencia: '' };
   }
 
-  // ================= FLUJO ADMIN PLANES (US-06) Y MÉTRICAS DUEÑO (US-12) =================
-  mostrarInfoSuscripcionArtista(): void {
-    const plan = this.perfil?.nombre_plan || 'Creador';
-    const precio = this.perfil?.precio_plan ?? 39.9;
-    const limite = this.perfil?.limite_obras_plan || 50;
-    alert(`Plan activo: ${plan} (S/${precio}/mes · hasta ${limite} obras protegidas).`);
+  alSeleccionarArchivoPruebaReporte(event: any): void {
+    this.archivoPruebaReporte = event.target.files?.[0] || null;
   }
 
-  abrirGestionPlanesAdmin(): void {
-    if (this.perfil?.rol !== 'dueno') return;
-    this.modoRolVista = 'dueno';
-    this.seccionActual = 'admin_planes';
-    this.modoAdminPlan = 'listado';
-    this.cargarPlanes();
-    this.api.obtenerMetricasDueno().subscribe((m) => (this.metricasDueno = m));
-  }
-
-  cargarPlanes(): void {
-    this.api
-      .listarPlanes(this.filtroPlanes.buscar, this.filtroPlanes.estado, this.filtroPlanes.periodicidad)
-      .subscribe((planes) => (this.listaPlanes = planes));
-  }
-
-  iniciarCrearPlan(): void {
-    this.planEditandoId = null;
-    this.intentoGuardarPlan = false;
-    this.errorFormularioPlan = '';
-    this.formPlan = {
-      nombre: '',
-      descripcion: '',
-      precio: 19.90,
-      moneda: 'PEN',
-      periodicidad: 'Mensual',
-      obras_protegidas: 50,
-      obras_monitoreo: 25,
-      frecuencia_monitoreo: 'Diaria',
-      estado: 'Activo'
-    };
-    this.modoAdminPlan = 'formulario';
-  }
-
-  iniciarEditarPlan(plan: any): void {
-    this.planEditandoId = plan.id;
-    this.intentoGuardarPlan = false;
-    this.errorFormularioPlan = '';
-    this.formPlan = {
-      nombre: plan.nombre,
-      descripcion: plan.descripcion,
-      precio: plan.precio,
-      moneda: plan.moneda,
-      periodicidad: plan.periodicidad,
-      obras_protegidas: plan.obras_protegidas,
-      obras_monitoreo: plan.obras_monitoreo,
-      frecuencia_monitoreo: plan.frecuencia_monitoreo,
-      estado: plan.estado
-    };
-    this.modoAdminPlan = 'formulario';
-  }
-
-  guardarPlan(): void {
-    this.intentoGuardarPlan = true;
-    this.errorFormularioPlan = '';
-
-    if (
-      !this.formPlan.nombre.trim() ||
-      !this.formPlan.descripcion.trim() ||
-      !this.formPlan.obras_protegidas ||
-      !this.formPlan.obras_monitoreo ||
-      this.formPlan.obras_monitoreo > this.formPlan.obras_protegidas
-    ) {
-      this.errorFormularioPlan =
-        'Revisa los campos señalados: completa el nombre, la descripción y verifica que las obras en monitoreo no superen a las obras protegidas.';
+  enviarReportePlagio(): void {
+    this.errorReportePlagio = '';
+    if (!this.formReportePlagio.descripcion || this.formReportePlagio.descripcion.trim().length < 15) {
+      this.errorReportePlagio = 'Describe tu evidencia con al menos 15 caracteres.';
       return;
     }
+    this.enviandoReportePlagio = true;
+    const fd = new FormData();
+    fd.append('motivo', this.formReportePlagio.motivo);
+    fd.append('descripcion_evidencia', this.formReportePlagio.descripcion.trim());
+    fd.append('url_evidencia_externa', this.formReportePlagio.url_evidencia || '');
+    if (this.archivoPruebaReporte) fd.append('archivo_prueba', this.archivoPruebaReporte);
 
-    const obs = this.planEditandoId
-      ? this.api.actualizarPlan(this.planEditandoId, this.formPlan)
-      : this.api.crearPlan(this.formPlan);
-
-    obs.subscribe({
-      next: (resp) => {
-        this.planRecienGuardado = resp.plan;
-        this.modoAdminPlan = 'exito';
-        this.api.obtenerMetricasDueno().subscribe((m) => (this.metricasDueno = m));
+    this.api.reportarPlagioObra(this.obraAReportar.id, fd).subscribe({
+      next: (res) => {
+        this.enviandoReportePlagio = false;
+        this.obraAReportar = null;
+        this.mostrarToast(res.mensaje);
+        this.cargarCatalogoExplorar();
+        this.cargarMisReportesPlagio();
       },
       error: (err) => {
-        this.errorFormularioPlan = err.error?.detail || 'Error al guardar el plan.';
+        this.enviandoReportePlagio = false;
+        this.errorReportePlagio = err.error?.detail || 'No se pudo registrar el reporte.';
       }
     });
   }
 
-  // ================= FLUJO PERFIL (US-07) Y MODERACIÓN (US-09 / US-10) =================
-  guardarCambiosPerfil(): void {
-    this.mensajePerfilGuardado = '';
-    const clave = (this.formPerfil.nueva_contrasena || '').trim();
-    if (clave.length > 0 && clave.length < 8) {
-      alert('La nueva contraseña debe tener al menos 8 caracteres.');
+  // ============== SUSCRIPCIONES Y PAGOS ==============
+  abrirModalCambiarPlan(): void {
+    this.api.listarPlanes('', 'Activo', 'Todas las periodicidades').subscribe({
+      next: (res) => {
+        this.planesDisponiblesModal = res;
+        this.mostrarModalCambiarPlan = true;
+      }
+    });
+  }
+
+  confirmarCambioSuscripcion(planId: number): void {
+    this.api.cambiarMiSuscripcion(planId).subscribe({
+      next: (res) => {
+        this.mostrarModalCambiarPlan = false;
+        this.mostrarToast(res.mensaje);
+        this.cargarPerfilYResumen();
+        this.api.listarMisPagos().subscribe({ next: (pgs) => this.misPagos = pgs });
+      },
+      error: (err) => this.mostrarToast(err.error?.detail || 'No se pudo cambiar de plan.', 'error')
+    });
+  }
+
+  abrirModalMetodoPago(): void {
+    this.errorPago = '';
+    this.formPago = { titular: this.perfil?.nombre_apellido || '', ultimos_4: '', vencimiento: '' };
+    this.mostrarModalPago = true;
+  }
+
+  guardarMetodoPago(): void {
+    this.errorPago = '';
+    if (!this.formPago.titular || this.formPago.titular.trim().length < 3) {
+      this.errorPago = 'Ingresa el nombre del titular.';
+      return;
+    }
+    if (!/^\d{4}$/.test(this.formPago.ultimos_4.trim())) {
+      this.errorPago = 'Ingresa los últimos 4 dígitos numéricos.';
+      return;
+    }
+    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(this.formPago.vencimiento.trim())) {
+      this.errorPago = 'Usa el formato MM/AA (ejemplo: 10/28).';
+      return;
+    }
+    this.api.actualizarMetodoPago(this.formPago).subscribe({
+      next: (res) => {
+        this.mostrarModalPago = false;
+        this.mostrarToast(res.mensaje);
+        this.cargarPerfilYResumen();
+      },
+      error: (err) => this.errorPago = err.error?.detail || 'No se pudo guardar el método de pago.'
+    });
+  }
+
+  // ============== AYUDA ==============
+  cargarAyuda(): void {
+    this.api.listarArticulosAyuda(this.busquedaAyuda, this.categoriaAyudaActiva).subscribe({
+      next: (res) => this.articulosAyuda = res.articulos || []
+    });
+  }
+
+  enviarConsultaSoporte(): void {
+    this.errorConsultaAyuda = '';
+    if (!this.formConsultaAyuda.asunto || this.formConsultaAyuda.asunto.trim().length < 3) {
+      this.errorConsultaAyuda = 'Ingresa un asunto de al menos 3 caracteres.';
+      return;
+    }
+    if (!this.formConsultaAyuda.mensaje || this.formConsultaAyuda.mensaje.trim().length < 10) {
+      this.errorConsultaAyuda = 'Describe tu duda con al menos 10 caracteres.';
+      return;
+    }
+    this.api.enviarConsultaAyuda(this.formConsultaAyuda.asunto.trim(), this.formConsultaAyuda.mensaje.trim()).subscribe({
+      next: (res) => {
+        this.formConsultaAyuda = { asunto: '', mensaje: '' };
+        this.mostrarToast(res.mensaje);
+      },
+      error: (err) => this.errorConsultaAyuda = err.error?.detail || 'No se pudo enviar la consulta.'
+    });
+  }
+
+  // ============== CONFIGURACIÓN ==============
+  guardarPerfil(): void {
+    this.errorPerfil = '';
+    if (this.formPerfil.nueva_contrasena && this.formPerfil.nueva_contrasena.trim().length < 8) {
+      this.errorPerfil = 'La nueva contraseña debe tener al menos 8 caracteres.';
       return;
     }
     this.api.actualizarPerfil(this.formPerfil).subscribe({
-      next: (resp) => {
-        this.mensajePerfilGuardado = resp.mensaje;
+      next: (res) => {
         this.formPerfil.nueva_contrasena = '';
-        this.cargarDatosIniciales();
+        this.mostrarToast(res.mensaje);
+        this.cargarPerfilYResumen();
       },
-      error: (err) => {
-        alert(err.error?.detail || 'No se pudieron guardar los cambios del perfil.');
+      error: (err) => this.errorPerfil = err.error?.detail || 'No se pudo actualizar el perfil.'
+    });
+  }
+
+  // ============== MODERACIÓN ==============
+  cargarModeracion(): void {
+    this.api.obtenerCasosModeracion().subscribe({
+      next: (res) => {
+        res.reportes_plagio = (res.reportes_plagio || []).map((r: any) => ({
+          ...r,
+          clasificacionInput: r.clasificacion_caso || 'Uso no autorizado de arte previo',
+          comentarioInput: r.comentarios_moderador || ''
+        }));
+        this.datosModeracion = res;
+        if (this.permisoMod('puede_ver_metricas_ia')) {
+          this.api.obtenerMetricasIa().subscribe({
+            next: (m) => this.metricasIa = m,
+            error: () => this.metricasIa = null
+          });
+        }
+      },
+      error: (err) => this.manejarErrorAuth(err)
+    });
+  }
+
+  permisoMod(clave: string): boolean {
+    if (this.perfil?.rol === 'dueno') return true;
+    return Boolean(this.datosModeracion?.permisos?.[clave]);
+  }
+
+  decidirObraSospechosa(id: number, decision: string, comentarios: string): void {
+    this.api.revisarObraSospechosa(id, decision, comentarios || '').subscribe({
+      next: (res) => {
+        this.mostrarToast(res.mensaje);
+        this.cargarModeracion();
+      },
+      error: (err) => this.mostrarToast(err.error?.detail || 'No cuentas con permiso para esta acción.', 'error')
+    });
+  }
+
+  resolverReportePlagioUI(rp: any, decision: 'Aprobado' | 'Rechazado'): void {
+    const coment = (rp.comentarioInput || '').trim();
+    if (coment.length < 10) {
+      this.mostrarToast('Ingresa una justificación técnica de al menos 10 caracteres.', 'error');
+      return;
+    }
+    this.api.resolverReportePlagio(rp.id, decision, rp.clasificacionInput || 'Uso no autorizado de arte previo', coment).subscribe({
+      next: (res) => {
+        this.mostrarToast(res.mensaje);
+        this.cargarModeracion();
+      },
+      error: (err) => this.mostrarToast(err.error?.detail || 'No se pudo resolver el reclamo.', 'error')
+    });
+  }
+
+  decidirApelacion(casoId: number, decision: string, comentarios: string): void {
+    this.api.resolverCasoModerador(casoId, decision, comentarios || '').subscribe({
+      next: (res) => {
+        this.mostrarToast(res.mensaje);
+        this.cargarModeracion();
+      },
+      error: (err) => this.mostrarToast(err.error?.detail || 'No se pudo resolver la apelación.', 'error')
+    });
+  }
+
+  // ============== PANEL EJECUTIVO DUEÑO Y GRÁFICOS SVG ==============
+  cargarAdmin(): void {
+    this.api.obtenerMetricasDueno().subscribe({
+      next: (res) => this.metricasDueno = res,
+      error: (err) => this.manejarErrorAuth(err)
+    });
+  }
+
+  barrasCrecimientoSvg(): any[] {
+    const lista = this.metricasDueno?.crecimiento_mensual || [];
+    if (!lista.length) return [];
+    const maxVal = Math.max(1, ...lista.map((d: any) => Math.max(d.artistas || 0, d.obras || 0)));
+    const anchoDisp = 400 / Math.max(lista.length, 1);
+    return lista.map((d: any, i: number) => {
+      const cx = 60 + i * anchoDisp + anchoDisp * 0.45;
+      const hArt = Math.max(4, Math.round(((d.artistas || 0) / maxVal) * 130));
+      const hObra = Math.max(4, Math.round(((d.obras || 0) / maxVal) * 130));
+      return {
+        mes: d.mes,
+        artistas: d.artistas || 0,
+        obras: d.obras || 0,
+        xCentro: cx,
+        xArt: cx - 30,
+        yArt: 175 - hArt,
+        hArt,
+        xObra: cx + 4,
+        yObra: 175 - hObra,
+        hObra
+      };
+    });
+  }
+
+  segmentosDonutEstados(): any[] {
+    const dist = this.metricasDueno?.distribucion_estados_obras || [];
+    const total = dist.reduce((acc: number, x: any) => acc + (x.cantidad || 0), 0);
+    const circ = 2 * Math.PI * 52;
+    const colores: Record<string, string> = {
+      'Protegida': '#129c68',
+      'Monitoreando': '#2d68d8',
+      'Coincidencia encontrada': '#c87a19',
+      'En revisión': '#7b4dff',
+      'Rechazada': '#d93848'
+    };
+    let acumulado = 0;
+    return dist.map((item: any) => {
+      const cant = item.cantidad || 0;
+      const frac = total > 0 ? cant / total : 0;
+      const len = frac * circ;
+      const seg = {
+        estado: item.estado,
+        cantidad: cant,
+        porcentaje: Math.round(frac * 100),
+        color: colores[item.estado] || '#7b4dff',
+        dashArray: `${len} ${circ}`,
+        dashOffset: -acumulado
+      };
+      acumulado += len;
+      return seg;
+    });
+  }
+
+  anchoBarraPlan(valor: number): number {
+    if (!valor || valor <= 0) return 0;
+    const lista = this.metricasDueno?.distribucion_planes || [];
+    const max = Math.max(1, ...lista.map((x: any) => x.artistas || 0));
+    return Math.max(8, Math.round((valor / max) * 100));
+  }
+
+  anchoBarraSeguridad(valor: number): number {
+    if (!valor || valor <= 0) return 0;
+    const lista = this.metricasDueno?.actividad_seguridad || [];
+    const max = Math.max(1, ...lista.map((x: any) => x.valor || 0));
+    return Math.max(8, Math.round((valor / max) * 100));
+  }
+
+  // CRUD Planes
+  cargarPlanes(): void {
+    this.api.listarPlanes(this.filtroBuscarPlan, this.filtroEstadoPlan, this.filtroPeriodPlan).subscribe({
+      next: (res) => this.planesLista = res
+    });
+  }
+
+  abrirModalNuevoPlan(): void {
+    this.planEditandoId = null;
+    this.errorModalPlan = '';
+    this.formPlan = {
+      nombre: '', descripcion: '', precio: 29.9, moneda: 'PEN', periodicidad: 'Mensual',
+      obras_protegidas: 50, obras_monitoreo: 25, frecuencia_monitoreo: 'Diaria', estado: 'Activo'
+    };
+    this.mostrarModalPlan = true;
+  }
+
+  editarPlan(p: any): void {
+    this.planEditandoId = p.id;
+    this.errorModalPlan = '';
+    this.formPlan = { ...p };
+    this.mostrarModalPlan = true;
+  }
+
+  guardarPlan(): void {
+    this.errorModalPlan = '';
+    if (!this.formPlan.nombre?.trim()) {
+      this.errorModalPlan = 'El nombre del plan es obligatorio.';
+      return;
+    }
+    if (Number(this.formPlan.obras_monitoreo) > Number(this.formPlan.obras_protegidas)) {
+      this.errorModalPlan = 'Las obras en monitoreo no pueden superar el límite de obras protegidas.';
+      return;
+    }
+    const req$ = this.planEditandoId
+      ? this.api.actualizarPlan(this.planEditandoId, this.formPlan)
+      : this.api.crearPlan(this.formPlan);
+    req$.subscribe({
+      next: (res) => {
+        this.mostrarModalPlan = false;
+        this.mostrarToast(res.mensaje);
+        this.cargarPlanes();
+        this.cargarAdmin();
+      },
+      error: (err) => this.errorModalPlan = err.error?.detail || 'No se pudo guardar el plan.'
+    });
+  }
+
+  // Gestión de Moderadores y Permisos (US-13)
+  cargarModeradores(): void {
+    this.api.listarModeradores().subscribe({
+      next: (res) => this.moderadoresLista = res
+    });
+  }
+
+  abrirModalNuevoModerador(): void {
+    this.errorNuevoMod = '';
+    this.formNuevoMod = {
+      nombre_apellido: '', dni: '', correo: '', celular: '+51 9', contrasena: '', activo: true,
+      permisos: {
+        puede_revisar_sospechosas: true,
+        puede_resolver_apelaciones: true,
+        puede_ver_metricas_ia: false,
+        puede_gestionar_reportes: true
       }
+    };
+    this.mostrarModalModerador = true;
+  }
+
+  crearModeradorUI(): void {
+    this.errorNuevoMod = '';
+    this.api.crearModerador(this.formNuevoMod).subscribe({
+      next: (res) => {
+        this.mostrarModalModerador = false;
+        this.mostrarToast(res.mensaje);
+        this.cargarModeradores();
+        this.cargarAdmin();
+      },
+      error: (err) => this.errorNuevoMod = err.error?.detail || 'Verifica los datos ingresados para el moderador.'
     });
   }
 
-  abrirDetalleModeracion(caso: any): void {
-    this.casoModeracionActual = caso;
-    this.comentarioModeradorInput = caso.comentarios_moderador || '';
-    this.seccionActual = 'moderacion_detalle';
-  }
-
-  enviarDecisionApelacion(decision: string): void {
-    if (!this.casoModeracionActual) return;
-    this.api
-      .resolverCasoModerador(this.casoModeracionActual.id, decision, this.comentarioModeradorInput)
-      .subscribe(() => {
-        this.cambiarSeccion('moderacion');
-      });
-  }
-
-  decidirObraSospechosa(obraId: number, decision: string): void {
-    this.mensajeModeracion = '';
-    this.api.revisarObraSospechosa(obraId, decision, 'Revisado por moderador').subscribe((resp) => {
-      this.mensajeModeracion = resp?.mensaje || `Obra marcada como ${decision}.`;
-      this.api.obtenerCasosModeracion().subscribe((m) => (this.datosModeracion = m));
+  guardarPermisosModerador(mod: any): void {
+    const tieneAlguno = Object.values(mod.permisos || {}).some(Boolean);
+    if (mod.activo && !tieneAlguno) {
+      this.mostrarToast('Un moderador activo debe tener al menos un permiso habilitado o suspender su cuenta.', 'error');
+      return;
+    }
+    this.api.actualizarPermisosModerador(mod.id, mod.activo, mod.permisos).subscribe({
+      next: (res) => {
+        this.mostrarToast(res.mensaje);
+        this.cargarModeradores();
+        this.cargarAdmin();
+      },
+      error: (err) => this.mostrarToast(err.error?.detail || 'No se pudieron guardar los permisos.', 'error')
     });
   }
 
-  salirAlLogin(): void {
+  cerrarSesion(): void {
     this.api.cerrarSesion();
     this.router.navigate(['/']);
   }

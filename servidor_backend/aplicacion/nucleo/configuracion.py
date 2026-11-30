@@ -4,15 +4,17 @@ from dotenv import load_dotenv
 # Carga automáticamente las variables del archivo .env
 load_dotenv()
 
+
 class Configuracion:
-    NOMBRE_PROYECTO: str = "AegisArt - Plataforma de Defensa contra IA y Certificado de Autoría"
-    VERSION: str = "2.0.0 - Sprint 2 (APF3)"
-    
+    NOMBRE_PROYECTO: str = "AegisArt - Plataforma de Defensa contra IA, Certificado de Autoría y Rastreo de Copias"
+    VERSION: str = "3.0.0"
+
     URL_BASE_DATOS: str = os.getenv(
         "URL_BASE_DATOS",
         "postgresql+psycopg2://postgres:123456@localhost:5432/aegisart_bd"
     )
-    
+    BACKEND_PUBLIC_URL: str = os.getenv("BACKEND_PUBLIC_URL", "http://localhost:8000").rstrip("/")
+
     CLAVE_SECRETA_JWT: str = os.getenv("CLAVE_SECRETA_JWT", "clave_super_secreta_aegisart_utp_2026")
     ALGORITMO_JWT: str = "HS256"
     MINUTOS_EXPIRACION_TOKEN: int = 60 * 24
@@ -29,5 +31,12 @@ class Configuracion:
     R2_ACCESS_KEY_ID: str = os.getenv("R2_ACCESS_KEY_ID", "")
     R2_SECRET_ACCESS_KEY: str = os.getenv("R2_SECRET_ACCESS_KEY", "")
     R2_PUBLIC_URL: str = os.getenv("R2_PUBLIC_URL", "")
+
+    SMTP_HOST: str = os.getenv("SMTP_HOST", "")
+    SMTP_PORT: int = int(os.getenv("SMTP_PORT", "587") or 587)
+    SMTP_USER: str = os.getenv("SMTP_USER", "")
+    SMTP_PASS: str = os.getenv("SMTP_PASS", "")
+    SMTP_FROM: str = os.getenv("SMTP_FROM", "notificaciones@aegisart.pe")
+
 
 configuracion = Configuracion()

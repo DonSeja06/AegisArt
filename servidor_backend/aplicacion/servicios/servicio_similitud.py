@@ -8,7 +8,7 @@ import requests
 import numpy as np
 import imagehash
 from io import BytesIO
-from PIL import Image
+from PIL import Image, ImageOps
 from urllib.parse import urlparse, urljoin, parse_qs, unquote
 from aplicacion.servicios.servicio_imagenes import (
     calcular_sha256_archivo,
@@ -33,8 +33,12 @@ def _obtener_clip():
         try:
             from transformers import CLIPProcessor, CLIPModel
             nombre_modelo = "openai/clip-vit-base-patch32"
-            _procesador_clip = CLIPProcessor.from_pretrained(nombre_modelo)
-            _modelo_clip = CLIPModel.from_pretrained(nombre_modelo)
+            try:
+                _procesador_clip = CLIPProcessor.from_pretrained(nombre_modelo, local_files_only=True)
+                _modelo_clip = CLIPModel.from_pretrained(nombre_modelo, local_files_only=True)
+            except Exception:
+                _procesador_clip = CLIPProcessor.from_pretrained(nombre_modelo)
+                _modelo_clip = CLIPModel.from_pretrained(nombre_modelo)
             _modelo_clip.eval()
         except Exception as e:
             print(f"[Aviso CLIP] Usando vector perceptual de respaldo: {e}")
@@ -54,6 +58,32 @@ def calcular_hashes_perceptuales(ruta_imagen: str) -> tuple[str, str]:
     return phash, dhash
 
 
+def calcular_hashes_multivista(ruta_imagen: str) -> dict:
+    """
+    Calcula pHash en la vista original, espejo horizontal y recorte central (12%)
+    para detectar plagios que intenten evadir la detección mediante volteo o recorte de bordes.
+    """
+    with Image.open(ruta_imagen) as img:
+        img_rgb = img.convert("RGB")
+        w, h = img_rgb.size
+        phash_orig = str(imagehash.phash(img_rgb))
+        dhash_orig = str(imagehash.dhash(img_rgb))
+        phash_flip = str(imagehash.phash(ImageOps.mirror(img_rgb)))
+        if w >= 32 and h >= 32:
+            recorte = img_rgb.crop((int(w * 0.12), int(h * 0.12), int(w * 0.88), int(h * 0.88)))
+            phash_crop = str(imagehash.phash(recorte))
+        else:
+            phash_crop = phash_orig
+    return {
+        "orig": phash_orig,
+        "flip": phash_flip,
+        "crop": phash_crop,
+        "dhash": dhash_orig,
+        "ancho": w,
+        "alto": h,
+    }
+
+
 def obtener_embedding_clip(ruta_imagen: str) -> list[float]:
     """
     Genera el vector numérico normalizado L2 completo (512 dims en CLIP ViT-B/32).
@@ -67,7 +97,6 @@ def obtener_embedding_clip(ruta_imagen: str) -> list[float]:
             entradas = procesador(images=img_rgb, return_tensors="pt")
             with torch.no_grad():
                 caracteristicas = modelo.get_image_features(**entradas)
-                # En versiones recientes de transformers puede devolver un objeto o tensor
                 if hasattr(caracteristicas, "pooler_output"):
                     tensor = caracteristicas.pooler_output
                 elif isinstance(caracteristicas, tuple):
@@ -76,7 +105,6 @@ def obtener_embedding_clip(ruta_imagen: str) -> list[float]:
                     tensor = caracteristicas
                 vector = tensor[0].cpu().numpy().astype(np.float32)
         else:
-            # Vector de respaldo basado en redimensionado espacial normalizado
             img_peq = img_rgb.resize((16, 16))
             vector = np.array(img_peq, dtype=np.float32).flatten()
 
@@ -107,8 +135,7 @@ def calcular_similitud_coseno_clip(vector_a: list[float] | np.ndarray, vector_b:
 
 def evaluar_contenido_sospechoso_us09(ruta_imagen: str, titulo: str = "") -> tuple[bool, str]:
     """
-    US-09: Clasifica si una obra recién subida es 'sospechosa' (por contenido explícito
-    o palabras clave de alerta) para notificar automáticamente a los moderadores activos.
+    Evalúa señales de contenido sensible mediante palabras clave o CLIP zero-shot.
     """
     palabras_alerta = ["nsfw", "explicito", "explícito", "gore", "violencia", "adulto", "sospechosa", "plagio_test"]
     texto_minuscula = titulo.lower()
@@ -138,6 +165,30 @@ def evaluar_contenido_sospechoso_us09(ruta_imagen: str, titulo: str = "") -> tup
     return False, ""
 
 
+def _marca_coincide_con_obra(
+    marca_detectada: bool,
+    firma_extraida: str | None,
+    codigo_obra_original: str | None
+) -> bool:
+    """
+    Verifica que la marca DCT/DWT encontrada corresponda efectivamente a la obra original
+    comparada y no a otra obra distinta del catálogo.
+    """
+    if not marca_detectada:
+        return False
+    if not codigo_obra_original or not firma_extraida:
+        return True
+    codigo_norm = codigo_obra_original.strip().upper()
+    firma_norm = firma_extraida.strip().upper()
+    if codigo_norm in firma_norm:
+        return True
+    # Si la firma extraída contiene explícitamente otro código de obra distinto, NO corresponde
+    match_otro = re.search(r"OBRA-\d+", firma_norm)
+    if match_otro and match_otro.group(0) != codigo_norm:
+        return False
+    return "AEGIS" in firma_norm or "DCT" in firma_norm
+
+
 def comparar_similitud_obras(
     phash_original: str,
     embedding_original_json: str | None,
@@ -145,26 +196,44 @@ def comparar_similitud_obras(
     phash_candidata: str | None = None,
     embedding_candidata: list[float] | None = None,
     marca_detectada_candidata: bool | None = None,
-    hash_copia_candidata: str | None = None
+    hash_copia_candidata: str | None = None,
+    firma_detectada_candidata: str | None = None,
+    codigo_obra_original: str | None = None,
+    phash_candidata_multivista: dict | None = None,
 ) -> dict:
     """
     Compara una obra original contra una imagen candidata combinando:
-    1. Distancia de Hamming de imageHash (pHash).
+    1. Distancia de Hamming de imageHash (pHash, incluyendo espejo horizontal y recorte central).
     2. Similitud coseno de los embeddings L2 completos de CLIP (512-d).
-    3. Detección de marca de agua invisible DCT/DWT.
-    Permite pasar huellas precalculadas de la candidata para evitar recálculos O(N).
+    3. Detección específica de marca de agua invisible DCT/DWT perteneciente a la obra.
     """
-    if phash_candidata is None:
+    if phash_candidata is None and phash_candidata_multivista is None:
         phash_cand, _ = calcular_hashes_perceptuales(ruta_imagen_candidata)
     else:
-        phash_cand = phash_candidata
+        phash_cand = phash_candidata or (phash_candidata_multivista or {}).get("orig", "")
 
     # 1. Similitud visual con imageHash (Distancia de Hamming sobre 64 bits)
+    vista_detectada = "orig"
     try:
         h1 = imagehash.hex_to_hash(phash_original)
-        h2 = imagehash.hex_to_hash(phash_cand)
-        distancia = int(h1 - h2)
-        similitud_phash = float(max(0.0, round((1.0 - (distancia / 64.0)) * 100.0, 1)))
+        vistas = [("orig", phash_cand)]
+        if phash_candidata_multivista:
+            if phash_candidata_multivista.get("flip"):
+                vistas.append(("flip", phash_candidata_multivista["flip"]))
+            if phash_candidata_multivista.get("crop"):
+                vistas.append(("crop", phash_candidata_multivista["crop"]))
+
+        mejor_ph = -1.0
+        for nombre_vista, hash_hex in vistas:
+            if not hash_hex:
+                continue
+            h2 = imagehash.hex_to_hash(hash_hex)
+            distancia = int(h1 - h2)
+            sim = float(max(0.0, round((1.0 - (distancia / 64.0)) * 100.0, 1)))
+            if sim > mejor_ph:
+                mejor_ph = sim
+                vista_detectada = nombre_vista
+        similitud_phash = mejor_ph if mejor_ph >= 0.0 else 50.0
     except Exception:
         similitud_phash = 50.0
 
@@ -178,34 +247,52 @@ def comparar_similitud_obras(
         except Exception:
             similitud_clip = float(similitud_phash)
 
-    # 3. Verificar si la imagen candidata conserva la marca invisible DCT/DWT
+    # 3. Verificar si la imagen candidata conserva la marca invisible DCT/DWT de ESTA obra
     if marca_detectada_candidata is None:
-        marca_detectada, _ = extraer_y_verificar_marca_dct_dwt(ruta_imagen_candidata)
+        marca_detectada, firma_extraida = extraer_y_verificar_marca_dct_dwt(ruta_imagen_candidata)
     else:
         marca_detectada = marca_detectada_candidata
+        firma_extraida = firma_detectada_candidata
+
+    marca_corresponde = _marca_coincide_con_obra(
+        marca_detectada=bool(marca_detectada),
+        firma_extraida=firma_extraida,
+        codigo_obra_original=codigo_obra_original,
+    )
 
     # Ponderación combinada (pHash estructural + CLIP semántico)
     porcentaje_final = float(round((similitud_phash * 0.55) + (similitud_clip * 0.45), 1))
-    if marca_detectada and porcentaje_final < 95.0:
-        porcentaje_final = 98.2  # Si conserva la marca esteganográfica de AegisArt, la coincidencia es crítica
+    if marca_corresponde and porcentaje_final < 95.0:
+        porcentaje_final = 98.2
 
-    # Determinar etiquetas de diferencias visuales detectadas
-    if porcentaje_final >= 98.0:
-        diferencias = "Copia exacta o ligeramente comprimida · Firma original preservada/recortada"
+    # Etiquetas dinámicas de diferencias detectadas
+    detalles_dif: list[str] = []
+    if vista_detectada == "flip":
+        detalles_dif.append("Espejo horizontal detectado")
+    elif vista_detectada == "crop":
+        detalles_dif.append("Recorte de bordes detectado")
+
+    if marca_corresponde:
+        detalles_dif.append("Marca invisible DCT/DWT preservada")
     elif porcentaje_final >= 85.0:
-        diferencias = "Recorte de bordes · Ajuste de color · Firma original eliminada"
+        detalles_dif.append("Ajuste de color o compresión · Firma visible removida")
     else:
-        diferencias = "Variación de composición · Cambio de iluminación · Compresión web"
+        detalles_dif.append("Variación de composición · Cambio de iluminación")
 
+    if porcentaje_final >= 98.0 and vista_detectada == "orig":
+        detalles_dif.insert(0, "Copia directa o compresión leve")
+
+    diferencias = " · ".join(detalles_dif)
     hash_copia = hash_copia_candidata or calcular_sha256_archivo(ruta_imagen_candidata)[:18]
 
     return {
         "porcentaje_similitud": float(porcentaje_final),
         "similitud_visual_phash": float(similitud_phash),
         "similitud_semantica_clip": float(similitud_clip),
-        "marca_invisible_identificada": bool(marca_detectada),
+        "marca_invisible_identificada": bool(marca_corresponde),
         "diferencias_detectadas": diferencias,
-        "hash_copia_detectada": hash_copia
+        "hash_copia_detectada": hash_copia,
+        "vista_coincidencia": vista_detectada,
     }
 
 
@@ -305,39 +392,35 @@ def _extraer_candidatos_imagen_html(html_texto: str, url_base: str) -> list[str]
     return unicos
 
 
-def descargar_imagen_desde_url_temporal(url: str) -> str:
+def descargar_imagenes_desde_url_temporal(url: str, max_imagenes: int = 4) -> list[str]:
     """
-    US-05: Recibe una URL temporal dada por el usuario en la pantalla de Monitoreo.
-    - Resuelve enlaces locales /archivos/..., Google Imágenes (imgurl=), data:image base64,
-      imágenes directas o páginas HTML con og:image / twitter:image / <img>.
+    Descarga una o varias imágenes válidas desde una URL (imagen directa o galería HTML).
     """
     carpeta_destino = "archivos_subidos/analizadas_url"
     os.makedirs(carpeta_destino, exist_ok=True)
-    nombre_temp = f"url_{uuid.uuid4().hex[:10]}.png"
-    ruta_destino = os.path.join(carpeta_destino, nombre_temp)
 
     url_limpia = url.strip()
     if url_limpia.startswith("data:image/"):
         if ";base64," not in url_limpia:
             raise ValueError("El enlace data:image no contiene datos base64 válidos.")
+        ruta_destino = os.path.join(carpeta_destino, f"url_{uuid.uuid4().hex[:10]}.png")
         datos_b64 = url_limpia.split(";base64,", 1)[1]
         _guardar_bytes_como_png(base64.b64decode(datos_b64), ruta_destino)
-        return ruta_destino
+        return [ruta_destino]
 
     url_limpia = _extraer_url_directa_buscador(url_limpia)
     if not url_limpia.startswith(("http://", "https://")):
         url_limpia = "https://" + url_limpia.lstrip("/")
 
-    # Caso 1: URL de prueba local apuntando a archivos subidos en nuestro servidor
     if "localhost:8000/archivos/" in url_limpia or "127.0.0.1:8000/archivos/" in url_limpia:
         ruta_relativa = unquote(url_limpia.split("/archivos/", 1)[-1].split("?", 1)[0])
         ruta_local = os.path.join("archivos_subidos", ruta_relativa)
         if os.path.exists(ruta_local):
+            ruta_destino = os.path.join(carpeta_destino, f"url_{uuid.uuid4().hex[:10]}.png")
             with open(ruta_local, "rb") as f:
                 _guardar_bytes_como_png(f.read(), ruta_destino)
-            return ruta_destino
+            return [ruta_destino]
 
-    # Caso 2: Descarga HTTP/HTTPS desde internet con cabeceras de navegador estándar
     cabeceras = {
         "User-Agent": (
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -352,14 +435,18 @@ def descargar_imagen_desde_url_temporal(url: str) -> str:
     tipo_contenido = respuesta.headers.get("Content-Type", "").lower()
     if "text/html" not in tipo_contenido:
         try:
+            ruta_destino = os.path.join(carpeta_destino, f"url_{uuid.uuid4().hex[:10]}.png")
             _guardar_bytes_como_png(respuesta.content, ruta_destino)
-            return ruta_destino
+            return [ruta_destino]
         except Exception:
             pass
 
-    # Si devolvió HTML (post web, Pinterest, etc.), extraer og:image / twitter:image / <img>
     candidatos = _extraer_candidatos_imagen_html(respuesta.text, respuesta.url)
+    rutas_descargadas: list[str] = []
     for candidato in candidatos[:8]:
+        if len(rutas_descargadas) >= max_imagenes:
+            break
+        ruta_destino = os.path.join(carpeta_destino, f"url_{uuid.uuid4().hex[:10]}.png")
         if candidato.startswith("data:image/") and ";base64," in candidato:
             try:
                 ancho, alto = _guardar_bytes_como_png(
@@ -367,26 +454,35 @@ def descargar_imagen_desde_url_temporal(url: str) -> str:
                     ruta_destino,
                 )
                 if ancho >= 48 and alto >= 48:
-                    return ruta_destino
+                    rutas_descargadas.append(ruta_destino)
             except Exception:
                 continue
-        try:
-            resp_img = requests.get(
-                candidato,
-                headers={**cabeceras, "Referer": respuesta.url},
-                timeout=12,
-                allow_redirects=True,
-            )
-            resp_img.raise_for_status()
-            if "text/html" in resp_img.headers.get("Content-Type", "").lower():
+        else:
+            try:
+                resp_img = requests.get(
+                    candidato,
+                    headers={**cabeceras, "Referer": respuesta.url},
+                    timeout=12,
+                    allow_redirects=True,
+                )
+                resp_img.raise_for_status()
+                if "text/html" in resp_img.headers.get("Content-Type", "").lower():
+                    continue
+                ancho, alto = _guardar_bytes_como_png(resp_img.content, ruta_destino)
+                if ancho >= 48 and alto >= 48:
+                    rutas_descargadas.append(ruta_destino)
+            except Exception:
                 continue
-            ancho, alto = _guardar_bytes_como_png(resp_img.content, ruta_destino)
-            if ancho >= 48 and alto >= 48:
-                return ruta_destino
-        except Exception:
-            continue
+
+    if rutas_descargadas:
+        return rutas_descargadas
 
     raise ValueError(
         "El sitio no devolvió una imagen directa (puede requerir inicio de sesión o bloquear bots). "
         "Haz clic derecho sobre la imagen -> 'Copiar dirección de imagen' y pega esa URL directa."
     )
+
+
+def descargar_imagen_desde_url_temporal(url: str) -> str:
+    """Compatibilidad con llamadas de imagen única."""
+    return descargar_imagenes_desde_url_temporal(url, max_imagenes=1)[0]

@@ -7,10 +7,11 @@ from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from aplicacion.nucleo.base_datos import obtener_bd
-from aplicacion.nucleo.seguridad import obtener_usuario_actual
+from aplicacion.nucleo.configuracion import configuracion
+from aplicacion.nucleo.seguridad import obtener_usuario_actual, obtener_permisos_moderador
 from aplicacion.nucleo.utilidades import formatear_fecha_es
 from aplicacion.modelos.modelos_bd import (
-    Usuario, Obra, HuellaObra, RegistroBlockchain, Coincidencia, Notificacion
+    Usuario, Obra, HuellaObra, RegistroBlockchain, Coincidencia, Notificacion, ReportePlagio
 )
 from aplicacion.servicios.servicio_imagenes import (
     validar_archivo_imagen,
@@ -18,7 +19,7 @@ from aplicacion.servicios.servicio_imagenes import (
     extraer_y_verificar_marca_dct_dwt
 )
 from aplicacion.servicios.servicio_similitud import (
-    calcular_hashes_perceptuales,
+    calcular_hashes_multivista,
     obtener_embedding_clip,
     comparar_similitud_obras
 )
@@ -28,8 +29,16 @@ from aplicacion.servicios.servicio_blockchain import (
 )
 from aplicacion.servicios.servicio_nube_r2 import subir_obra_a_cloudflare_r2
 from aplicacion.servicios.servicio_ia_apf3 import predecir_obra_sospechosa_ml
+from aplicacion.servicios.servicio_correo import enviar_correo_inspiracion
 
-enrutador = APIRouter(prefix="/api/obras", tags=["Gestión y Protección de Obras (US-02, US-03, US-04, US-08, US-09)"])
+enrutador = APIRouter(prefix="/api/obras", tags=["Gestión y Protección de Obras"])
+
+UMBRAL_SIMILITUD_INTERNA = 75.0
+
+
+def _url_archivo_protegido(obra: Obra) -> str:
+    archivo = os.path.basename(obra.ruta_protegida or obra.ruta_original)
+    return f"{configuracion.BACKEND_PUBLIC_URL}/archivos/protegidas/{archivo}"
 
 
 @enrutador.get("/resumen-inicio")
@@ -38,7 +47,7 @@ def obtener_resumen_inicio(
     bd: Session = Depends(obtener_bd)
 ):
     """
-    Datos 100% dinámicos desde PostgreSQL para la pantalla 'Inicio'.
+    Datos dinámicos desde PostgreSQL para el panel de inicio del artista.
     """
     obras_usuario = bd.query(Obra).filter(Obra.autor_id == usuario_actual.id).order_by(Obra.fecha_registro.desc()).all()
     ids_obras = [o.id for o in obras_usuario]
@@ -55,9 +64,8 @@ def obtener_resumen_inicio(
 
     notificaciones = bd.query(Notificacion).filter(
         Notificacion.usuario_destino_id == usuario_actual.id
-    ).order_by(Notificacion.fecha_creacion.desc()).limit(5).all()
+    ).order_by(Notificacion.fecha_creacion.desc()).limit(10).all()
 
-    # Construir actividad reciente real a partir de las obras, certificados y coincidencias del usuario
     actividad_dinamica = []
     if coincidencias:
         actividad_dinamica.append({
@@ -100,13 +108,16 @@ def obtener_resumen_inicio(
             len(coincidencias) + total_protegidas
         ],
         "actividad_reciente": actividad_dinamica,
+        "notificaciones_no_leidas": sum(1 for n in notificaciones if not n.leida),
         "notificaciones": [
             {
                 "id": n.id,
                 "titulo": n.titulo,
                 "mensaje": n.mensaje,
                 "tipo": n.tipo,
-                "referencia_codigo": n.referencia_codigo
+                "leida": bool(n.leida),
+                "referencia_codigo": n.referencia_codigo,
+                "fecha": n.fecha_creacion.strftime("%d/%m %H:%M") if n.fecha_creacion else ""
             }
             for n in notificaciones
         ]
@@ -114,21 +125,302 @@ def obtener_resumen_inicio(
 
 
 @enrutador.get("/catalogo-inspiracion")
-def listar_catalogo_para_inspiracion(bd: Session = Depends(obtener_bd)):
+def listar_catalogo_para_inspiracion(
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd)
+):
     """
-    US-08: Devuelve la lista de obras previamente registradas en la plataforma para que
-    el artista pueda declarar que su nueva obra fue inspirada en una existente.
+    Devuelve la lista de obras registradas en la plataforma para declarar inspiración previa.
     """
-    obras = bd.query(Obra).order_by(Obra.id.asc()).all()
+    obras = bd.query(Obra).filter(Obra.estado != "Rechazada").order_by(Obra.id.asc()).all()
     return [
         {
             "id": o.id,
             "codigo_obra": o.codigo_obra,
             "titulo": o.titulo,
-            "autor": o.autor.nombre_apellido if o.autor else "Artista AegisArt"
+            "autor": o.autor.nombre_apellido if o.autor else "Artista AegisArt",
+            "es_propia": o.autor_id == usuario_actual.id,
         }
         for o in obras
     ]
+
+
+@enrutador.get("/explorar-catalogo")
+def explorar_catalogo_terceros(
+    buscar: Optional[str] = None,
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd)
+):
+    """
+    Permite a un artista explorar obras subidas por otros usuarios en AegisArt
+    para detectar si alguien subió primero su obra sin autorización y reclamar su autoría.
+    """
+    consulta = bd.query(Obra).filter(
+        Obra.autor_id != usuario_actual.id,
+        Obra.estado != "Rechazada"
+    )
+    if buscar and buscar.strip():
+        termino = f"%{buscar.strip()}%"
+        consulta = consulta.filter(
+            (Obra.titulo.ilike(termino)) | (Obra.codigo_obra.ilike(termino))
+        )
+
+    obras = consulta.order_by(Obra.id.desc()).all()
+    reportes_propios = {
+        r.obra_reportada_id: r
+        for r in bd.query(ReportePlagio).filter(ReportePlagio.reportante_id == usuario_actual.id).all()
+    }
+
+    return [
+        {
+            "id": o.id,
+            "codigo_obra": o.codigo_obra,
+            "titulo": o.titulo,
+            "descripcion": o.descripcion or "",
+            "autor": o.autor.nombre_apellido if o.autor else "Artista AegisArt",
+            "estado": o.estado,
+            "fecha_registro": formatear_fecha_es(o.fecha_registro, "corto_coma"),
+            "url_imagen": _url_archivo_protegido(o),
+            "hash_corto": o.huella.hash_sha256[:18] if o.huella else "",
+            "estado_mi_reporte": reportes_propios[o.id].estado if o.id in reportes_propios else None,
+        }
+        for o in obras
+    ]
+
+
+@enrutador.post("/buscar-similares-catalogo")
+async def buscar_similares_en_catalogo(
+    archivo: UploadFile = File(...),
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd)
+):
+    """
+    Compara una imagen propia del artista contra obras subidas por otros usuarios en AegisArt
+    para identificar si alguien registró su obra sin autorización.
+    """
+    contenido = await archivo.read()
+    es_valido, msg_val, formato_norm, _ = validar_archivo_imagen(archivo.filename or "", len(contenido))
+    if not es_valido:
+        raise HTTPException(status_code=400, detail=msg_val)
+
+    os.makedirs("archivos_subidos/analizadas_url", exist_ok=True)
+    ruta_temp = os.path.join("archivos_subidos", "analizadas_url", f"busqueda_{usuario_actual.id}_{int(datetime.utcnow().timestamp())}.{formato_norm.lower()}")
+    with open(ruta_temp, "wb") as f:
+        f.write(contenido)
+
+    try:
+        hashes_mv = calcular_hashes_multivista(ruta_temp)
+        vec_clip = obtener_embedding_clip(ruta_temp)
+        marca_det, firma_det = extraer_y_verificar_marca_dct_dwt(ruta_temp)
+    except Exception as err:
+        if os.path.exists(ruta_temp):
+            os.remove(ruta_temp)
+        raise HTTPException(status_code=400, detail=f"No se pudo procesar la imagen enviada: {err}")
+
+    try:
+        obras_otros = bd.query(Obra).filter(
+            Obra.autor_id != usuario_actual.id,
+            Obra.estado != "Rechazada"
+        ).all()
+
+        coincidencias = []
+        for o in obras_otros:
+            if not o.huella:
+                continue
+            comp = comparar_similitud_obras(
+                phash_original=o.huella.hash_phash,
+                embedding_original_json=o.huella.embedding_clip_json,
+                ruta_imagen_candidata=ruta_temp,
+                phash_candidata=hashes_mv["orig"],
+                embedding_candidata=vec_clip,
+                marca_detectada_candidata=marca_det,
+                firma_detectada_candidata=firma_det,
+                codigo_obra_original=o.codigo_obra,
+                phash_candidata_multivista=hashes_mv,
+            )
+            if comp["porcentaje_similitud"] >= 60.0:
+                coincidencias.append({
+                    "obra_id": o.id,
+                    "codigo_obra": o.codigo_obra,
+                    "titulo": o.titulo,
+                    "autor": o.autor.nombre_apellido if o.autor else "Artista AegisArt",
+                    "fecha_registro": formatear_fecha_es(o.fecha_registro, "corto_coma"),
+                    "url_imagen": _url_archivo_protegido(o),
+                    "porcentaje_similitud": comp["porcentaje_similitud"],
+                    "similitud_visual_phash": comp["similitud_visual_phash"],
+                    "similitud_semantica_clip": comp["similitud_semantica_clip"],
+                    "diferencias_detectadas": comp["diferencias_detectadas"],
+                })
+
+        coincidencias.sort(key=lambda x: x["porcentaje_similitud"], reverse=True)
+        return {
+            "total_encontradas": len(coincidencias),
+            "coincidencias": coincidencias,
+        }
+    finally:
+        if os.path.exists(ruta_temp):
+            try:
+                os.remove(ruta_temp)
+            except OSError:
+                pass
+
+
+@enrutador.get("/mis-reportes-plagio")
+def listar_mis_reportes_plagio(
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd)
+):
+    reportes = bd.query(ReportePlagio).filter(
+        ReportePlagio.reportante_id == usuario_actual.id
+    ).order_by(ReportePlagio.id.desc()).all()
+
+    return [
+        {
+            "id": r.id,
+            "codigo_reporte": r.codigo_reporte,
+            "obra_reportada_id": r.obra_reportada_id,
+            "codigo_obra": r.obra_reportada.codigo_obra if r.obra_reportada else "",
+            "titulo_obra": r.obra_reportada.titulo if r.obra_reportada else "",
+            "autor_reportado": r.obra_reportada.autor.nombre_apellido if (r.obra_reportada and r.obra_reportada.autor) else "",
+            "url_imagen_reportada": _url_archivo_protegido(r.obra_reportada) if r.obra_reportada else "",
+            "motivo": r.motivo,
+            "descripcion_evidencia": r.descripcion_evidencia,
+            "url_evidencia_externa": r.url_evidencia_externa,
+            "similitud_prueba_porcentaje": r.similitud_prueba_porcentaje,
+            "estado": r.estado,
+            "clasificacion_caso": r.clasificacion_caso,
+            "comentarios_moderador": r.comentarios_moderador,
+            "fecha_creacion": formatear_fecha_es(r.fecha_creacion, "corto_coma"),
+            "fecha_resolucion": formatear_fecha_es(r.fecha_resolucion, "corto_coma") if r.fecha_resolucion else None,
+        }
+        for r in reportes
+    ]
+
+
+@enrutador.post("/{obra_id}/reportar-plagio")
+async def reportar_plagio_autor_previo(
+    obra_id: int,
+    motivo: str = Form(...),
+    descripcion_evidencia: str = Form(...),
+    url_evidencia_externa: Optional[str] = Form(""),
+    archivo_prueba: Optional[UploadFile] = File(None),
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd)
+):
+    """
+    Permite a un artista reportar que otra persona subió primero su obra sin autorización
+    en AegisArt para reclamar su autoría.
+    """
+    obra = bd.query(Obra).filter(Obra.id == obra_id).first()
+    if not obra:
+        raise HTTPException(status_code=404, detail="La obra que intentas reportar no existe.")
+    if obra.autor_id == usuario_actual.id:
+        raise HTTPException(status_code=400, detail="No puedes reportar una obra registrada bajo tu propia cuenta.")
+
+    motivo_limpio = motivo.strip()
+    desc_limpia = descripcion_evidencia.strip()
+    if len(motivo_limpio) < 3:
+        raise HTTPException(status_code=400, detail="Selecciona o indica un motivo válido para el reporte.")
+    if len(desc_limpia) < 15:
+        raise HTTPException(status_code=400, detail="Describe tu evidencia con al menos 15 caracteres.")
+    if len(desc_limpia) > 1000:
+        raise HTTPException(status_code=400, detail="La descripción de evidencia no debe superar los 1000 caracteres.")
+
+    existe_pendiente = bd.query(ReportePlagio).filter(
+        ReportePlagio.obra_reportada_id == obra.id,
+        ReportePlagio.reportante_id == usuario_actual.id,
+        ReportePlagio.estado == "Pendiente"
+    ).first()
+    if existe_pendiente:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Ya tienes un reclamo pendiente ({existe_pendiente.codigo_reporte}) sobre esta obra."
+        )
+
+    ruta_prueba = None
+    hash_prueba = None
+    similitud_prueba = None
+
+    if archivo_prueba and archivo_prueba.filename:
+        bytes_prueba = await archivo_prueba.read()
+        es_valido, msg_val, fmt_norm, _ = validar_archivo_imagen(archivo_prueba.filename, len(bytes_prueba))
+        if not es_valido:
+            raise HTTPException(status_code=400, detail=f"Archivo de prueba inválido: {msg_val}")
+
+        os.makedirs("archivos_subidos/evidencias_plagio", exist_ok=True)
+        nombre_prueba = f"rep_{obra.codigo_obra.lower()}_{usuario_actual.id}_{int(datetime.utcnow().timestamp())}.{fmt_norm.lower()}"
+        ruta_prueba = os.path.join("archivos_subidos", "evidencias_plagio", nombre_prueba)
+        with open(ruta_prueba, "wb") as f:
+            f.write(bytes_prueba)
+        hash_prueba = "0x" + hashlib.sha256(bytes_prueba).hexdigest()
+
+        if obra.huella:
+            try:
+                hashes_mv = calcular_hashes_multivista(ruta_prueba)
+                vec_clip = obtener_embedding_clip(ruta_prueba)
+                comp = comparar_similitud_obras(
+                    phash_original=obra.huella.hash_phash,
+                    embedding_original_json=obra.huella.embedding_clip_json,
+                    ruta_imagen_candidata=ruta_prueba,
+                    phash_candidata=hashes_mv["orig"],
+                    embedding_candidata=vec_clip,
+                    marca_detectada_candidata=False,
+                    codigo_obra_original=obra.codigo_obra,
+                    phash_candidata_multivista=hashes_mv,
+                )
+                similitud_prueba = float(comp["porcentaje_similitud"])
+            except Exception as err:
+                if os.path.exists(ruta_prueba):
+                    os.remove(ruta_prueba)
+                raise HTTPException(status_code=400, detail=f"La imagen de prueba está dañada o no se pudo leer: {err}")
+
+    siguiente = (bd.query(func.max(ReportePlagio.id)).scalar() or 0) + 1
+    codigo_reporte = f"REP-2026-{siguiente:03d}"
+    while bd.query(ReportePlagio).filter(ReportePlagio.codigo_reporte == codigo_reporte).first():
+        siguiente += 1
+        codigo_reporte = f"REP-2026-{siguiente:03d}"
+
+    nuevo_reporte = ReportePlagio(
+        codigo_reporte=codigo_reporte,
+        obra_reportada_id=obra.id,
+        reportante_id=usuario_actual.id,
+        motivo=motivo_limpio,
+        descripcion_evidencia=desc_limpia,
+        url_evidencia_externa=(url_evidencia_externa or "").strip()[:500] or None,
+        ruta_archivo_prueba=ruta_prueba,
+        hash_prueba_sha256=hash_prueba,
+        similitud_prueba_porcentaje=similitud_prueba,
+        estado="Pendiente",
+    )
+    bd.add(nuevo_reporte)
+
+    moderadores = bd.query(Usuario).filter(
+        Usuario.rol.in_(["moderador", "dueno"]),
+        Usuario.activo == True
+    ).all()
+    for mod in moderadores:
+        if mod.rol == "dueno" or obtener_permisos_moderador(mod).get("puede_gestionar_reportes", True):
+            bd.add(Notificacion(
+                usuario_destino_id=mod.id,
+                rol_destino="moderador",
+                titulo=f"Reclamo de autoría recibido: {codigo_reporte}",
+                mensaje=f"{usuario_actual.nombre_apellido} reportó la obra '{obra.titulo}' ({obra.codigo_obra}) por {motivo_limpio}.",
+                tipo="reporte_plagio",
+                referencia_codigo=codigo_reporte,
+            ))
+
+    bd.commit()
+    bd.refresh(nuevo_reporte)
+
+    return {
+        "mensaje": f"Tu reclamo {codigo_reporte} fue registrado y enviado al equipo de moderación.",
+        "reporte": {
+            "id": nuevo_reporte.id,
+            "codigo_reporte": nuevo_reporte.codigo_reporte,
+            "estado": nuevo_reporte.estado,
+            "similitud_prueba_porcentaje": nuevo_reporte.similitud_prueba_porcentaje,
+        }
+    }
 
 
 @enrutador.get("")
@@ -140,8 +432,7 @@ def listar_mis_obras(
     bd: Session = Depends(obtener_bd)
 ):
     """
-    US-04: Visualizar todas las obras registradas en 'Mis obras' con búsqueda y filtros
-    (Todas, Protegidas, Monitoreando, Coincidencia encontrada).
+    Lista las obras registradas del artista con búsqueda y filtros de estado.
     """
     consulta = bd.query(Obra)
     if solo_usuario:
@@ -151,18 +442,22 @@ def listar_mis_obras(
         consulta = consulta.filter(Obra.titulo.ilike(f"%{buscar.strip()}%"))
 
     if filtro_estado and filtro_estado not in ("Todas", "Todos"):
-        if filtro_estado == "Protegidas":
-            consulta = consulta.filter(Obra.estado == "Protegida")
-        elif filtro_estado == "Monitoreando":
-            consulta = consulta.filter(Obra.estado == "Monitoreando")
-        elif filtro_estado == "Coincidencia encontrada":
-            consulta = consulta.filter(Obra.estado == "Coincidencia encontrada")
+        mapeo_estados = {
+            "Protegidas": "Protegida",
+            "Protegida": "Protegida",
+            "Monitoreando": "Monitoreando",
+            "Coincidencia encontrada": "Coincidencia encontrada",
+            "En revisión": "En revisión",
+            "Rechazadas": "Rechazada",
+            "Rechazada": "Rechazada",
+        }
+        estado_bd = mapeo_estados.get(filtro_estado, filtro_estado)
+        consulta = consulta.filter(Obra.estado == estado_bd)
 
     obras = consulta.order_by(Obra.id.desc()).all()
 
-    resultado = []
-    for o in obras:
-        resultado.append({
+    return [
+        {
             "id": o.id,
             "codigo_obra": o.codigo_obra,
             "titulo": o.titulo,
@@ -174,7 +469,7 @@ def listar_mis_obras(
             "proteccion_ia_activa": o.proteccion_ia_activa,
             "marca_invisible_activa": o.marca_invisible_activa,
             "fecha_registro": formatear_fecha_es(o.fecha_registro, "corto_coma"),
-            "url_imagen": f"http://localhost:8000/archivos/protegidas/{os.path.basename(o.ruta_protegida or o.ruta_original)}",
+            "url_imagen": _url_archivo_protegido(o),
             "hash_sha256": o.huella.hash_sha256 if o.huella else "",
             "codigo_certificado": o.registro_blockchain.codigo_certificado if o.registro_blockchain else "",
             "obra_inspirada_id": o.obra_inspirada_id,
@@ -182,8 +477,9 @@ def listar_mis_obras(
             "es_sospechosa": o.es_sospechosa,
             "motivo_sospecha": o.motivo_sospecha,
             "estado_moderacion": o.estado_moderacion
-        })
-    return resultado
+        }
+        for o in obras
+    ]
 
 
 @enrutador.post("/proteger-y-registrar")
@@ -197,17 +493,20 @@ async def proteger_y_registrar_nueva_obra(
     bd: Session = Depends(obtener_bd)
 ):
     """
-    Ejecuta en cadena:
-    - US-02: Validación de imagen (PNG, JPG, WEBP <= 20 MB) y título obligatorio (<= 120 caracteres).
-    - US-03: Perturbación anti-IA (Glaze), marca invisible (DCT/DWT), huella SHA-256 y registro en Smart Contract.
-    - US-08: Vinculación opcional con una obra previa de referencia ("Obra inspirada en...").
-    - US-09: Evaluación automática de obra sospechosa y envío de notificación a moderadores activos.
+    Ejecuta el flujo completo de protección, registro blockchain, clasificación ML,
+    alertas de similitud interna, notificación de moderadores y aviso por correo de inspiración.
     """
     titulo_limpio = titulo.strip()
     if not titulo_limpio:
         raise HTTPException(status_code=400, detail="El título de la obra es obligatorio.")
     if len(titulo_limpio) > 120:
         raise HTTPException(status_code=400, detail="El título no puede superar los 120 caracteres.")
+
+    obra_ref: Obra | None = None
+    if obra_inspirada_id is not None and obra_inspirada_id > 0:
+        obra_ref = bd.query(Obra).filter(Obra.id == obra_inspirada_id).first()
+        if not obra_ref:
+            raise HTTPException(status_code=404, detail="La obra de referencia seleccionada no existe.")
 
     contenido_bytes = await archivo.read()
     es_valido, mensaje_val, formato_norm, tamano_mb = validar_archivo_imagen(
@@ -216,7 +515,6 @@ async def proteger_y_registrar_nueva_obra(
     if not es_valido:
         raise HTTPException(status_code=400, detail=mensaje_val)
 
-    # Verificar huella SHA-256 exacta antes de escribir archivos o subir a R2
     hash_sha256_previo = "0x" + hashlib.sha256(contenido_bytes).hexdigest()
     if bd.query(HuellaObra).filter(HuellaObra.hash_sha256 == hash_sha256_previo).first():
         raise HTTPException(
@@ -224,7 +522,6 @@ async def proteger_y_registrar_nueva_obra(
             detail="Esta obra exacta (misma huella SHA-256) ya se encuentra registrada en AegisArt."
         )
 
-    # Generar correlativo único de obra y certificado
     max_id = bd.query(func.max(Obra.id)).scalar() or 0
     siguiente_num = max_id + 1
     codigo_obra = f"OBRA-{siguiente_num:03d}"
@@ -239,7 +536,6 @@ async def proteger_y_registrar_nueva_obra(
     with open(ruta_original, "wb") as f:
         f.write(contenido_bytes)
 
-    # Paso 1 y 2: Blindar con Glaze + Marca Invisible DCT/DWT + Calcular SHA-256
     try:
         datos_blindaje = procesar_y_blindar_obra(
             ruta_original=ruta_original,
@@ -252,21 +548,23 @@ async def proteger_y_registrar_nueva_obra(
             os.remove(ruta_original)
         raise HTTPException(status_code=400, detail=f"Archivo de imagen corrupto o ilegible: {err}")
 
-    # Subir imagen protegida al bucket de Cloudflare R2
     info_r2 = subir_obra_a_cloudflare_r2(ruta_protegida, nombre_seguro)
 
-    # Calcular imageHash (pHash/dHash), vector semántico CLIP (512-d) y detectar si ya trae marca DCT/DWT previa una sola vez
-    phash, dhash = calcular_hashes_perceptuales(ruta_original)
+    hashes_mv = calcular_hashes_multivista(ruta_original)
+    phash = hashes_mv["orig"]
+    dhash = hashes_mv["dhash"]
     vector_clip = obtener_embedding_clip(ruta_original)
-    marca_ajena_detectada, _ = extraer_y_verificar_marca_dct_dwt(ruta_original)
+    marca_ajena_detectada, firma_ajena_extraida = extraer_y_verificar_marca_dct_dwt(ruta_original)
     hash_copia_corto = datos_blindaje["hash_sha256"][:18]
 
-    # Calcular la mejor coincidencia perceptual/semántica contra el catálogo actual sin recálculo O(N)
     mayor_similitud_catalogo = 0.0
     mejor_similitud_phash = 0.0
     mejor_similitud_clip = 0.0
     mejor_criterio = (-1.0, -1.0)
+    coincidencias_internas_otros: list[tuple[Obra, dict]] = []
+
     for h_existente in bd.query(HuellaObra).all():
+        obra_cat = h_existente.obra
         comp = comparar_similitud_obras(
             phash_original=h_existente.hash_phash,
             embedding_original_json=h_existente.embedding_clip_json,
@@ -275,6 +573,9 @@ async def proteger_y_registrar_nueva_obra(
             embedding_candidata=vector_clip,
             marca_detectada_candidata=marca_ajena_detectada,
             hash_copia_candidata=hash_copia_corto,
+            firma_detectada_candidata=firma_ajena_extraida,
+            codigo_obra_original=obra_cat.codigo_obra if obra_cat else None,
+            phash_candidata_multivista=hashes_mv,
         )
         criterio = (
             comp["porcentaje_similitud"],
@@ -286,20 +587,28 @@ async def proteger_y_registrar_nueva_obra(
             mejor_similitud_phash = comp["similitud_visual_phash"]
             mejor_similitud_clip = comp["similitud_semantica_clip"]
 
-    # US-09 + APF3 Ruta A: Clasificar con el modelo Gradient Boosting entrenado (scikit-learn)
+        if (
+            obra_cat
+            and obra_cat.autor_id != usuario_actual.id
+            and obra_cat.estado != "Rechazada"
+            and comp["porcentaje_similitud"] >= UMBRAL_SIMILITUD_INTERNA
+        ):
+            es_inspiracion_declarada_de_esta = obra_ref is not None and obra_ref.id == obra_cat.id
+            if not es_inspiracion_declarada_de_esta or comp["marca_invisible_identificada"]:
+                coincidencias_internas_otros.append((obra_cat, comp))
+
     resultado_ml = predecir_obra_sospechosa_ml(
         ruta_imagen=ruta_original,
         titulo=titulo_limpio,
         similitud_maxima=mayor_similitud_catalogo,
-        declarada_inspirada=bool(obra_inspirada_id and obra_inspirada_id > 0),
+        declarada_inspirada=obra_ref is not None,
         similitud_phash=mejor_similitud_phash,
         similitud_clip=mejor_similitud_clip,
         marca_ajena_detectada=marca_ajena_detectada,
     )
     es_sospechosa = resultado_ml["es_sospechosa"]
     motivo_sospecha = resultado_ml["motivo_sospecha"]
-    
-    # Paso 5: Registrar en PostgreSQL
+
     nueva_obra = Obra(
         codigo_obra=codigo_obra,
         titulo=titulo_limpio,
@@ -313,7 +622,7 @@ async def proteger_y_registrar_nueva_obra(
         proteccion_ia_activa=datos_blindaje["proteccion_ia_activa"],
         marca_invisible_activa=datos_blindaje["marca_invisible_activa"],
         estado="En revisión" if es_sospechosa else "Protegida",
-        obra_inspirada_id=obra_inspirada_id if obra_inspirada_id and obra_inspirada_id > 0 else None,
+        obra_inspirada_id=obra_ref.id if obra_ref else None,
         es_sospechosa=es_sospechosa,
         motivo_sospecha=motivo_sospecha if es_sospechosa else None,
         estado_moderacion="Pendiente" if es_sospechosa else "Aprobada",
@@ -332,7 +641,6 @@ async def proteger_y_registrar_nueva_obra(
     )
     bd.add(nueva_huella)
 
-    # Paso 6: Registrar evidencia en el Smart Contract de la Blockchain Local (Hardhat)
     datos_bc = registrar_obra_en_blockchain(
         codigo_obra=codigo_obra,
         hash_sha256=datos_blindaje["hash_sha256"],
@@ -350,18 +658,73 @@ async def proteger_y_registrar_nueva_obra(
     )
     bd.add(registro_bc)
 
-    # Si fue clasificada como sospechosa (US-09), enviar notificación automática a todos los moderadores activos
+    # Notificación a moderadores si la IA clasifica como sospechosa
     if es_sospechosa:
-        moderadores = bd.query(Usuario).filter(Usuario.rol.in_(["moderador", "dueno"])).all()
+        moderadores = bd.query(Usuario).filter(
+            Usuario.rol.in_(["moderador", "dueno"]),
+            Usuario.activo == True
+        ).all()
         for mod in moderadores:
-            bd.add(Notificacion(
-                usuario_destino_id=mod.id,
-                rol_destino="moderador",
-                titulo=f"Obra sospechosa detectada: {codigo_obra}",
-                mensaje=motivo_sospecha,
-                tipo="sospechosa",
-                referencia_codigo=codigo_obra
-            ))
+            if mod.rol == "dueno" or obtener_permisos_moderador(mod).get("puede_revisar_sospechosas", True):
+                bd.add(Notificacion(
+                    usuario_destino_id=mod.id,
+                    rol_destino="moderador",
+                    titulo=f"Obra sospechosa detectada: {codigo_obra}",
+                    mensaje=motivo_sospecha,
+                    tipo="sospechosa",
+                    referencia_codigo=codigo_obra
+                ))
+
+    # Alertar a los autores originales cuyas obras coinciden en alta similitud dentro de AegisArt
+    alertas_internas_creadas = 0
+    siguiente_coinc = (bd.query(func.max(Coincidencia.id)).scalar() or 0) + 3
+    for obra_orig, comp in coincidencias_internas_otros:
+        codigo_caso = f"AEG-2026-{siguiente_coinc:03d}"
+        while bd.query(Coincidencia).filter(Coincidencia.codigo_caso == codigo_caso).first():
+            siguiente_coinc += 1
+            codigo_caso = f"AEG-2026-{siguiente_coinc:03d}"
+        siguiente_coinc += 1
+
+        nueva_coinc = Coincidencia(
+            codigo_caso=codigo_caso,
+            obra_original_id=obra_orig.id,
+            plataforma="AegisArt (Catálogo interno)",
+            url_detectada=f"aegisart://obra/{codigo_obra}",
+            ruta_imagen_copia=ruta_protegida,
+            porcentaje_similitud=float(comp["porcentaje_similitud"]),
+            similitud_visual_phash=float(comp["similitud_visual_phash"]),
+            similitud_semantica_clip=float(comp["similitud_semantica_clip"]),
+            diferencias_detectadas=comp["diferencias_detectadas"],
+            marca_invisible_identificada=bool(comp["marca_invisible_identificada"]),
+            hash_copia_detectada=comp["hash_copia_detectada"],
+            estado_artista="Pendiente",
+            enviado_a_moderacion=False,
+        )
+        bd.add(nueva_coinc)
+        if obra_orig.estado == "Protegida" or obra_orig.estado == "Monitoreando":
+            obra_orig.estado = "Coincidencia encontrada"
+
+        bd.add(Notificacion(
+            usuario_destino_id=obra_orig.autor_id,
+            rol_destino="artista",
+            titulo=f"Alta similitud en AegisArt ({comp['porcentaje_similitud']}%): '{obra_orig.titulo}'",
+            mensaje=f"La nueva obra '{titulo_limpio}' ({codigo_obra}) presenta {comp['porcentaje_similitud']}% de similitud con tu obra.",
+            tipo="similitud_interna",
+            referencia_codigo=codigo_caso,
+        ))
+        alertas_internas_creadas += 1
+
+    # Notificación por correo al autor original cuando otro artista declara inspiración en su obra
+    correo_inspiracion_enviado = False
+    if obra_ref and obra_ref.autor and obra_ref.autor_id != usuario_actual.id:
+        reg_correo = enviar_correo_inspiracion(
+            bd=bd,
+            destinatario=obra_ref.autor,
+            obra_origen=obra_ref,
+            obra_derivada=nueva_obra,
+            autor_derivada=usuario_actual,
+        )
+        correo_inspiracion_enviado = reg_correo is not None
 
     bd.commit()
     bd.refresh(nueva_obra)
@@ -377,6 +740,8 @@ async def proteger_y_registrar_nueva_obra(
         ],
         "evaluacion_ia": resultado_ml,
         "almacenamiento_nube": info_r2,
+        "alertas_similitud_interna_generadas": alertas_internas_creadas,
+        "correo_inspiracion_enviado": correo_inspiracion_enviado,
         "obra": {
             "id": nueva_obra.id,
             "codigo_obra": nueva_obra.codigo_obra,
@@ -393,20 +758,26 @@ async def proteger_y_registrar_nueva_obra(
             "es_sospechosa": nueva_obra.es_sospechosa,
             "motivo_sospecha": nueva_obra.motivo_sospecha,
             "evaluacion_ia": resultado_ml,
-            "url_imagen": f"http://localhost:8000/archivos/protegidas/{nombre_seguro}"
+            "url_imagen": _url_archivo_protegido(nueva_obra)
         }
     }
 
 
 @enrutador.get("/{obra_id}")
-def obtener_detalle_obra(obra_id: int, bd: Session = Depends(obtener_bd)):
+def obtener_detalle_obra(
+    obra_id: int,
+    usuario_actual: Usuario = Depends(obtener_usuario_actual),
+    bd: Session = Depends(obtener_bd)
+):
     """
-    US-03 y US-04: Devuelve el detalle técnico de una obra protegida (como 'Mau Feliz')
-    y los datos de su Certificado Digital de Autoría.
+    Devuelve el detalle técnico completo de una obra protegida, su certificado Blockchain
+    y sus coincidencias detectadas asociadas.
     """
     obra = bd.query(Obra).filter(Obra.id == obra_id).first()
     if not obra:
         raise HTTPException(status_code=404, detail="La obra solicitada no existe.")
+    if obra.autor_id != usuario_actual.id and usuario_actual.rol not in ("moderador", "dueno"):
+        raise HTTPException(status_code=403, detail="No tienes permisos para ver el detalle técnico de esta obra.")
 
     verificacion_onchain = consultar_obra_en_blockchain(obra.codigo_obra)
 
@@ -415,7 +786,7 @@ def obtener_detalle_obra(obra_id: int, bd: Session = Depends(obtener_bd)):
         "codigo_obra": obra.codigo_obra,
         "titulo": obra.titulo,
         "descripcion": obra.descripcion,
-        "autor": obra.autor.nombre_apellido if obra.autor else "Nayeli Castillo",
+        "autor": obra.autor.nombre_apellido if obra.autor else "Artista AegisArt",
         "estado": obra.estado,
         "es_sospechosa": obra.es_sospechosa,
         "motivo_sospecha": obra.motivo_sospecha,
@@ -424,13 +795,24 @@ def obtener_detalle_obra(obra_id: int, bd: Session = Depends(obtener_bd)):
         "proteccion_contra_ia": "Activada" if obra.proteccion_ia_activa else "Ligera",
         "marca_invisible": "Integrada" if obra.marca_invisible_activa else "No",
         "hash_sha256": obra.huella.hash_sha256 if obra.huella else "",
-        "hash_corto": obra.huella.hash_sha256[:18] if obra.huella else "0x8f72a9c4e6b031d5",
+        "hash_corto": obra.huella.hash_sha256[:18] if obra.huella else "",
         "firma_dct_dwt": obra.huella.firma_dct_dwt if obra.huella else "",
         "obra_inspirada_titulo": obra.obra_inspirada_en.titulo if obra.obra_inspirada_en else None,
-        "url_imagen": f"http://localhost:8000/archivos/protegidas/{os.path.basename(obra.ruta_protegida or obra.ruta_original)}",
+        "url_imagen": _url_archivo_protegido(obra),
+        "coincidencias_asociadas": [
+            {
+                "id": c.id,
+                "codigo_caso": c.codigo_caso,
+                "plataforma": c.plataforma,
+                "porcentaje_similitud": c.porcentaje_similitud,
+                "estado_artista": c.estado_artista,
+                "fecha_deteccion": formatear_fecha_es(c.fecha_deteccion, "corto_coma"),
+            }
+            for c in sorted(obra.coincidencias, key=lambda x: x.porcentaje_similitud, reverse=True)
+        ],
         "certificado": {
-            "codigo_certificado": obra.registro_blockchain.codigo_certificado if obra.registro_blockchain else "AEG-2026-0024",
-            "hash_transaccion": obra.registro_blockchain.hash_transaccion if obra.registro_blockchain else "0x3ac9...e720",
+            "codigo_certificado": obra.registro_blockchain.codigo_certificado if obra.registro_blockchain else "",
+            "hash_transaccion": obra.registro_blockchain.hash_transaccion if obra.registro_blockchain else "",
             "direccion_contrato": obra.registro_blockchain.direccion_contrato if obra.registro_blockchain else "",
             "numero_bloque": obra.registro_blockchain.numero_bloque if obra.registro_blockchain else 1,
             "verificado_en_nodo_hardhat": verificacion_onchain is not None
