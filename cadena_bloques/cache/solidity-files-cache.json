@@ -36,6 +36,42 @@
       "artifacts": [
         "RegistroAegisArt"
       ]
+    },
+    "D:\\UTP\\Ciclo VIII\\Innovación y transformación digital\\Proyecto\\PF\\AegisArt\\cadena_bloques\\contratos\\RegistroAegisArt.sol": {
+      "lastModificationDate": 1795838157342,
+      "contentHash": "068be109cf35589a6ce12a9606745bcb",
+      "sourceName": "contratos/RegistroAegisArt.sol",
+      "solcConfig": {
+        "version": "0.8.24",
+        "settings": {
+          "evmVersion": "paris",
+          "optimizer": {
+            "enabled": false,
+            "runs": 200
+          },
+          "outputSelection": {
+            "*": {
+              "*": [
+                "abi",
+                "evm.bytecode",
+                "evm.deployedBytecode",
+                "evm.methodIdentifiers",
+                "metadata"
+              ],
+              "": [
+                "ast"
+              ]
+            }
+          }
+        }
+      },
+      "imports": [],
+      "versionPragmas": [
+        "^0.8.24"
+      ],
+      "artifacts": [
+        "RegistroAegisArt"
+      ]
     }
   }
 }

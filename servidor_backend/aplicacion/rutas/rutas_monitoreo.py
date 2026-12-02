@@ -12,8 +12,7 @@ from aplicacion.nucleo.base_datos import obtener_bd
 from aplicacion.nucleo.configuracion import configuracion
 from aplicacion.nucleo.seguridad import (
     obtener_usuario_actual,
-    decodificar_token_usuario,
-    esquema_oauth2,
+    obtener_usuario_token_flexible,
     obtener_permisos_moderador,
 )
 from aplicacion.nucleo.utilidades import formatear_fecha_es
@@ -526,17 +525,12 @@ def actualizar_estado_coincidencia(
 @enrutador.get("/coincidencias/{coincidencia_id}/descargar-reporte-pdf")
 def descargar_reporte_autoria_pdf(
     coincidencia_id: int,
-    token_q: Optional[str] = Query(None, alias="token"),
-    token_hdr: Optional[str] = Depends(esquema_oauth2),
+    usuario_actual: Usuario = Depends(obtener_usuario_token_flexible),
     bd: Session = Depends(obtener_bd)
 ):
     """
     Descarga el reporte de autoría legal en formato PDF con la evidencia técnica real de la coincidencia elegida.
     """
-    token = token_hdr or token_q
-    if not token:
-        raise HTTPException(status_code=401, detail="Debes iniciar sesión para descargar el reporte PDF.")
-    usuario_actual = decodificar_token_usuario(token, bd)
 
     c = bd.query(Coincidencia).filter(Coincidencia.id == coincidencia_id).first()
     if not c:

@@ -374,6 +374,31 @@ class PruebasIntegralesAegisArtFinal(unittest.TestCase):
         )
         self.assertEqual(r_dup.status_code, 400)
 
+        # Descarga de imagen blindada y reporte PDF de autoría desde la obra
+        self.assertEqual(self.client.get(f"/api/obras/{self.obra1_id}/descargar-protegida").status_code, 401)
+        self.assertEqual(
+            self.client.get(f"/api/obras/{self.obra1_id}/descargar-protegida", headers=self.headers_artista2).status_code,
+            403,
+        )
+        r_img_dl = self.client.get(
+            f"/api/obras/{self.obra1_id}/descargar-protegida?token={self.token_artista}"
+        )
+        self.assertEqual(r_img_dl.status_code, 200)
+        self.assertIn("attachment;", r_img_dl.headers.get("content-disposition", ""))
+        self.assertGreater(len(r_img_dl.content), 100)
+
+        self.assertEqual(self.client.get(f"/api/obras/{self.obra1_id}/descargar-reporte-autoria-pdf").status_code, 401)
+        self.assertEqual(
+            self.client.get(f"/api/obras/{self.obra1_id}/descargar-reporte-autoria-pdf", headers=self.headers_artista2).status_code,
+            403,
+        )
+        r_pdf_obra = self.client.get(
+            f"/api/obras/{self.obra1_id}/descargar-reporte-autoria-pdf?token={self.token_artista}"
+        )
+        self.assertEqual(r_pdf_obra.status_code, 200)
+        self.assertEqual(r_pdf_obra.headers["content-type"], "application/pdf")
+        self.assertTrue(r_pdf_obra.content.startswith(b"%PDF-"))
+
         # Imagen muy pequeña (10x10 px) y código largo OBRA-1234
         import cv2
         import numpy as np

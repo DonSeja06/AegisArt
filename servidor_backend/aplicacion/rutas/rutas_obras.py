@@ -4,11 +4,16 @@ import hashlib
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form
+from fastapi.responses import FileResponse, Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 from aplicacion.nucleo.base_datos import obtener_bd
 from aplicacion.nucleo.configuracion import configuracion
-from aplicacion.nucleo.seguridad import obtener_usuario_actual, obtener_permisos_moderador
+from aplicacion.nucleo.seguridad import (
+    obtener_usuario_actual,
+    obtener_usuario_token_flexible,
+    obtener_permisos_moderador,
+)
 from aplicacion.nucleo.utilidades import formatear_fecha_es
 from aplicacion.modelos.modelos_bd import (
     Usuario, Obra, HuellaObra, RegistroBlockchain, Coincidencia, Notificacion, ReportePlagio
@@ -30,15 +35,32 @@ from aplicacion.servicios.servicio_blockchain import (
 from aplicacion.servicios.servicio_nube_r2 import subir_obra_a_cloudflare_r2
 from aplicacion.servicios.servicio_ia_apf3 import predecir_obra_sospechosa_ml
 from aplicacion.servicios.servicio_correo import enviar_correo_inspiracion
+from aplicacion.servicios.servicio_reporte_pdf import generar_pdf_autoria_obra
 
 enrutador = APIRouter(prefix="/api/obras", tags=["Gestión y Protección de Obras"])
 
 UMBRAL_SIMILITUD_INTERNA = 75.0
+TIPOS_MIME_IMAGEN = {
+    ".png": "image/png",
+    ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
+    ".webp": "image/webp",
+}
 
 
 def _url_archivo_protegido(obra: Obra) -> str:
     archivo = os.path.basename(obra.ruta_protegida or obra.ruta_original)
     return f"{configuracion.BACKEND_PUBLIC_URL}/archivos/protegidas/{archivo}"
+
+
+def _obtener_obra_autorizada(obra_id: int, usuario_actual: Usuario, bd: Session) -> Obra:
+    """Recupera una obra verificando existencia y permisos del autor o moderación."""
+    obra = bd.query(Obra).filter(Obra.id == obra_id).first()
+    if not obra:
+        raise HTTPException(status_code=404, detail="La obra solicitada no existe.")
+    if obra.autor_id != usuario_actual.id and usuario_actual.rol not in ("moderador", "dueno"):
+        raise HTTPException(status_code=403, detail="No tienes permisos para acceder a esta obra.")
+    return obra
 
 
 @enrutador.get("/resumen-inicio")
@@ -773,11 +795,7 @@ def obtener_detalle_obra(
     Devuelve el detalle técnico completo de una obra protegida, su certificado Blockchain
     y sus coincidencias detectadas asociadas.
     """
-    obra = bd.query(Obra).filter(Obra.id == obra_id).first()
-    if not obra:
-        raise HTTPException(status_code=404, detail="La obra solicitada no existe.")
-    if obra.autor_id != usuario_actual.id and usuario_actual.rol not in ("moderador", "dueno"):
-        raise HTTPException(status_code=403, detail="No tienes permisos para ver el detalle técnico de esta obra.")
+    obra = _obtener_obra_autorizada(obra_id, usuario_actual, bd)
 
     verificacion_onchain = consultar_obra_en_blockchain(obra.codigo_obra)
 
@@ -818,3 +836,77 @@ def obtener_detalle_obra(
             "verificado_en_nodo_hardhat": verificacion_onchain is not None
         }
     }
+
+
+@enrutador.get("/{obra_id}/descargar-protegida")
+def descargar_imagen_protegida(
+    obra_id: int,
+    usuario_actual: Usuario = Depends(obtener_usuario_token_flexible),
+    bd: Session = Depends(obtener_bd)
+):
+    """
+    Descarga el archivo de imagen blindado (perturbación adversarial anti-IA + marca invisible DCT/DWT).
+    """
+    obra = _obtener_obra_autorizada(obra_id, usuario_actual, bd)
+    ruta_archivo = obra.ruta_protegida or obra.ruta_original
+    if not ruta_archivo or not os.path.exists(ruta_archivo):
+        raise HTTPException(status_code=404, detail="El archivo protegido de la obra no se encuentra en almacenamiento.")
+
+    ext = os.path.splitext(ruta_archivo)[1].lower() or ".png"
+    media_type = TIPOS_MIME_IMAGEN.get(ext, "application/octet-stream")
+    nombre_descarga = f"{obra.codigo_obra}_blindada{ext}"
+    return FileResponse(path=ruta_archivo, media_type=media_type, filename=nombre_descarga)
+
+
+@enrutador.get("/{obra_id}/descargar-reporte-autoria-pdf")
+def descargar_reporte_autoria_obra_pdf(
+    obra_id: int,
+    usuario_actual: Usuario = Depends(obtener_usuario_token_flexible),
+    bd: Session = Depends(obtener_bd)
+):
+    """
+    Genera y descarga el Certificado y Reporte de Autoría en PDF de la obra seleccionada.
+    """
+    obra = _obtener_obra_autorizada(obra_id, usuario_actual, bd)
+    coincidencias_ordenadas = sorted(
+        obra.coincidencias,
+        key=lambda x: x.porcentaje_similitud,
+        reverse=True,
+    )
+    datos_pdf = {
+        "codigo_obra": obra.codigo_obra,
+        "titulo": obra.titulo,
+        "descripcion": obra.descripcion or "",
+        "autor": obra.autor.nombre_apellido if obra.autor else "Artista AegisArt",
+        "fecha_registro": formatear_fecha_es(obra.fecha_registro, "largo"),
+        "estado": obra.estado,
+        "obra_inspirada_titulo": obra.obra_inspirada_en.titulo if obra.obra_inspirada_en else None,
+        "nivel_proteccion": obra.nivel_proteccion,
+        "proteccion_ia_activa": bool(obra.proteccion_ia_activa),
+        "marca_invisible_activa": bool(obra.marca_invisible_activa),
+        "firma_dct_dwt": obra.huella.firma_dct_dwt if obra.huella else "N/D",
+        "formato": obra.formato,
+        "tamano_mb": obra.tamano_mb,
+        "hash_sha256": obra.huella.hash_sha256 if obra.huella else "",
+        "codigo_certificado": obra.registro_blockchain.codigo_certificado if obra.registro_blockchain else "Pendiente",
+        "tx_blockchain": obra.registro_blockchain.hash_transaccion if obra.registro_blockchain else "",
+        "direccion_contrato": obra.registro_blockchain.direccion_contrato if obra.registro_blockchain else configuracion.DIRECCION_CONTRATO,
+        "numero_bloque": obra.registro_blockchain.numero_bloque if obra.registro_blockchain else 1,
+        "red_blockchain": obra.registro_blockchain.red_blockchain if obra.registro_blockchain else "Hardhat Local EVM",
+        "coincidencias": [
+            {
+                "codigo_caso": c.codigo_caso,
+                "plataforma": c.plataforma,
+                "porcentaje_similitud": c.porcentaje_similitud,
+                "estado_artista": c.estado_artista,
+            }
+            for c in coincidencias_ordenadas
+        ],
+    }
+    pdf_bytes = generar_pdf_autoria_obra(datos_pdf)
+    nombre_descarga = f"Reporte_Autoria_{obra.codigo_obra}.pdf"
+    return Response(
+        content=pdf_bytes,
+        media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{nombre_descarga}"'},
+    )

@@ -447,8 +447,16 @@ type VistaEspacio =
               </div>
             </div>
 
-            <div style="display: flex; gap: 12px; margin-top: 22px;">
-              <button class="btn-primario" (click)="verDetalleObra(resultadoSubida.obra.id)">Ver detalle completo</button>
+            <div style="display: flex; gap: 10px; margin-top: 22px; flex-wrap: wrap;">
+              <a class="btn-primario" style="text-decoration: none;"
+                 [href]="api.obtenerUrlDescargaProtegida(resultadoSubida.obra.id)" target="_blank">
+                Descargar imagen blindada (anti-IA)
+              </a>
+              <a class="btn-secundario" style="text-decoration: none;"
+                 [href]="api.obtenerUrlDescargaPdfObra(resultadoSubida.obra.id)" target="_blank">
+                Descargar reporte de autoría (PDF)
+              </a>
+              <button class="btn-secundario" (click)="verDetalleObra(resultadoSubida.obra.id)">Ver detalle completo</button>
               <button class="btn-secundario" (click)="navegar('mis_obras')">Ir a Mis obras</button>
             </div>
           </div>
@@ -501,9 +509,21 @@ type VistaEspacio =
                     Inspirada en: {{ o.obra_inspirada_titulo }}
                   </p>
                 </div>
-                <button class="btn-secundario" style="width: 100%; margin-top: 8px; padding: 9px; font-size: 13px;" (click)="verDetalleObra(o.id)">
-                  Ver detalle y certificado →
-                </button>
+                <div style="display: flex; flex-direction: column; gap: 8px; margin-top: 8px;">
+                  <button class="btn-secundario" style="width: 100%; padding: 9px; font-size: 13px;" (click)="verDetalleObra(o.id)">
+                    Ver detalle y certificado →
+                  </button>
+                  <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 8px;">
+                    <a class="btn-secundario" style="text-align: center; padding: 7px 8px; font-size: 11px; text-decoration: none;"
+                       [href]="api.obtenerUrlDescargaProtegida(o.id)" target="_blank">
+                      Imagen blindada
+                    </a>
+                    <a class="btn-secundario" style="text-align: center; padding: 7px 8px; font-size: 11px; text-decoration: none;"
+                       [href]="api.obtenerUrlDescargaPdfObra(o.id)" target="_blank">
+                      Autoría PDF
+                    </a>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
@@ -536,6 +556,17 @@ type VistaEspacio =
                   <div *ngIf="obraDetalle.obra_inspirada_titulo" style="grid-column: span 2;">
                     <strong>Inspirada en:</strong> {{ obraDetalle.obra_inspirada_titulo }}
                   </div>
+                </div>
+
+                <div style="display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px;">
+                  <a class="btn-primario" style="text-decoration: none;"
+                     [href]="api.obtenerUrlDescargaProtegida(obraDetalle.id)" target="_blank">
+                    Descargar imagen blindada (anti-IA)
+                  </a>
+                  <a class="btn-secundario" style="text-decoration: none;"
+                     [href]="api.obtenerUrlDescargaPdfObra(obraDetalle.id)" target="_blank">
+                    Descargar reporte de autoría (PDF)
+                  </a>
                 </div>
 
                 <!-- Lista de 1, 2 o más coincidencias vinculadas a esta obra -->
@@ -575,9 +606,19 @@ type VistaEspacio =
                     <div style="font-size: 11px; color: var(--texto-secundario);">Huella: <code>{{ o.hash_corto }}...</code></div>
                   </div>
                 </div>
-                <button class="btn-secundario" style="padding: 8px 14px; font-size: 12px;" (click)="verDetalleObra(o.id)">
-                  Ver respaldo Blockchain
-                </button>
+                <div style="display: flex; gap: 8px; flex-wrap: wrap;">
+                  <a class="btn-primario" style="padding: 8px 14px; font-size: 12px; text-decoration: none;"
+                     [href]="api.obtenerUrlDescargaProtegida(o.id)" target="_blank">
+                    Imagen blindada
+                  </a>
+                  <a class="btn-secundario" style="padding: 8px 14px; font-size: 12px; text-decoration: none;"
+                     [href]="api.obtenerUrlDescargaPdfObra(o.id)" target="_blank">
+                    Reporte PDF
+                  </a>
+                  <button class="btn-secundario" style="padding: 8px 14px; font-size: 12px;" (click)="verDetalleObra(o.id)">
+                    Ver respaldo Blockchain
+                  </button>
+                </div>
               </div>
               <div *ngIf="obrasLista.length === 0" style="text-align: center; padding: 28px; color: var(--texto-secundario);">
                 Aún no tienes certificados registrados.
@@ -960,13 +1001,40 @@ type VistaEspacio =
           <!-- ==================== 8. REPORTES PDF ==================== -->
           <div *ngIf="vistaActual === 'reportes'">
             <p style="font-size: 11px; font-weight: 700; color: var(--texto-secundario); text-transform: uppercase;">EVIDENCIA LEGAL</p>
-            <h1 style="font-size: 28px; font-weight: 800; margin-bottom: 18px;">Reportes de evidencia técnica (PDF)</h1>
+            <h1 style="font-size: 28px; font-weight: 800; margin-bottom: 18px;">Reportes de autoría y evidencia técnica (PDF)</h1>
+
+            <div class="tarjeta-blanca" style="margin-bottom: 20px;">
+              <h2 style="font-size: 16px; font-weight: 700; margin-bottom: 10px;">Reportes de autoría por obra registrada</h2>
+              <div *ngIf="obrasLista.length === 0" style="text-align: center; padding: 20px; color: var(--texto-secundario);">
+                Aún no tienes obras protegidas registradas.
+              </div>
+              <div *ngFor="let o of obrasLista"
+                   style="display: flex; justify-content: space-between; align-items: center; gap: 14px; padding: 12px 0; border-bottom: 1px solid var(--borde-gris); flex-wrap: wrap;">
+                <div>
+                  <div style="font-weight: 700; font-size: 15px;">{{ o.codigo_obra }} · {{ o.titulo }}</div>
+                  <div style="font-size: 12px; color: var(--texto-secundario);">
+                    Certificado {{ o.codigo_certificado }} · {{ o.fecha_registro }} · {{ o.estado }}
+                  </div>
+                </div>
+                <div style="display: flex; gap: 8px;">
+                  <a class="btn-secundario" style="padding: 8px 14px; font-size: 12px; text-decoration: none;"
+                     [href]="api.obtenerUrlDescargaProtegida(o.id)" target="_blank">
+                    Imagen blindada
+                  </a>
+                  <a class="btn-primario" style="padding: 8px 14px; font-size: 12px; text-decoration: none;"
+                     [href]="api.obtenerUrlDescargaPdfObra(o.id)" target="_blank">
+                    Descargar autoría PDF
+                  </a>
+                </div>
+              </div>
+            </div>
 
             <div class="tarjeta-blanca">
+              <h2 style="font-size: 16px; font-weight: 700; margin-bottom: 10px;">Reportes periciales de coincidencias detectadas</h2>
               <div *ngIf="coincidenciasLista.length === 0" style="text-align: center; padding: 32px;">
-                <p style="font-size: 15px; font-weight: 700; margin-bottom: 6px;">Sin reportes pendientes de descarga</p>
+                <p style="font-size: 15px; font-weight: 700; margin-bottom: 6px;">Sin reportes de coincidencias pendientes</p>
                 <p style="font-size: 13px; color: var(--texto-secundario); margin-bottom: 16px;">
-                  Cuando detectes coincidencias en Monitoreo podrás descargar aquí tu reporte PDF certificado con huella Blockchain.
+                  Cuando detectes coincidencias en Monitoreo podrás descargar aquí tu reporte PDF comparativo con huella Blockchain.
                 </p>
                 <button class="btn-primario" (click)="navegar('monitoreo')">Ir a Monitoreo</button>
               </div>

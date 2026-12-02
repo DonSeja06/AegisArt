@@ -1,8 +1,9 @@
 import json
+from typing import Optional
 import bcrypt
 from datetime import datetime, timedelta
 from jose import jwt, JWTError
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Query, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 from aplicacion.nucleo.configuracion import configuracion
@@ -94,6 +95,23 @@ def obtener_usuario_actual(
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Debes iniciar sesión para acceder a este recurso."
+        )
+    return decodificar_token_usuario(token, bd)
+
+
+def obtener_usuario_token_flexible(
+    token_q: Optional[str] = Query(None, alias="token"),
+    token_hdr: Optional[str] = Depends(esquema_oauth2),
+    bd: Session = Depends(obtener_bd)
+) -> Usuario:
+    """
+    Obtiene el usuario autenticado por cabecera Bearer o parámetro ?token= para descargas directas.
+    """
+    token = token_hdr or token_q
+    if not token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Debes iniciar sesión para descargar este recurso."
         )
     return decodificar_token_usuario(token, bd)
 

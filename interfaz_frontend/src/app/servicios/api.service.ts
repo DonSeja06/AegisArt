@@ -170,8 +170,22 @@ export class ApiService {
     });
   }
 
+  private urlConToken(rutaRelativa: string): string {
+    const token = localStorage.getItem('token_aegisart') || '';
+    const qs = token ? `?token=${encodeURIComponent(token)}` : '';
+    return `${this.urlBase}${rutaRelativa}${qs}`;
+  }
+
   obtenerDetalleObra(obraId: number): Observable<any> {
     return this.http.get(`${this.urlBase}/obras/${obraId}`, { headers: this.obtenerCabeceras() });
+  }
+
+  obtenerUrlDescargaProtegida(obraId: number): string {
+    return this.urlConToken(`/obras/${obraId}/descargar-protegida`);
+  }
+
+  obtenerUrlDescargaPdfObra(obraId: number): string {
+    return this.urlConToken(`/obras/${obraId}/descargar-reporte-autoria-pdf`);
   }
 
   // ================= MONITOREO, COINCIDENCIAS Y REPORTES PDF =================
@@ -220,9 +234,7 @@ export class ApiService {
   }
 
   obtenerUrlDescargaPdf(coincidenciaId: number): string {
-    const token = localStorage.getItem('token_aegisart') || '';
-    const qs = token ? `?token=${encodeURIComponent(token)}` : '';
-    return `${this.urlBase}/monitoreo/coincidencias/${coincidenciaId}/descargar-reporte-pdf${qs}`;
+    return this.urlConToken(`/monitoreo/coincidencias/${coincidenciaId}/descargar-reporte-pdf`);
   }
 
   // ================= PLANES DE SUSCRIPCIÓN Y PAGOS =================
